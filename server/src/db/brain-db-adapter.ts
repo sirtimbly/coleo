@@ -283,7 +283,7 @@ export function createSqliteBrainDb(db: Database): BrainDb {
 		},
 
 		getBug(bugId: string): BrainBugRecord | null {
-			return this.listBugs({ limit: 500 }).find((bug) => bug.id === bugId) || null;
+			return this.listBugs().find((bug) => bug.id === bugId) || null;
 		},
 
 		listDiscoveries(filters: BrainDiscoveryListFilters = {}): BrainDiscoveryRecord[] {

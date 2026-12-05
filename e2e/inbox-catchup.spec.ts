@@ -35,7 +35,7 @@ for (const width of [1280, 390]) {
       job = { ...preview, status: "completed", detail: "Inbox caught up", archivedCount: 10 };
       return route.fulfill({ json: { job } });
     });
-    await page.goto("/messaging");
+    await page.goto("/messaging?mode=messages");
     const button = page.getByRole("button", { name: "Catch me up", exact: true });
     await expect(button).toBeVisible();
     await expect(page.getByText("Original notice to archive", { exact: true })).toBeVisible();
@@ -88,7 +88,7 @@ test("catch-up failure is actionable and never claims that messages were archive
     id: "a9c6860a-3be6-48c5-96a6-cd51fa00dfd2", status: "failed", unreadCount: 12,
     startedAt: new Date().toISOString(), detail: "Failed", error: "Brain model request failed (HTTP 401). No messages were archived.",
   } } }));
-  await page.goto("/messaging");
+  await page.goto("/messaging?mode=messages");
   await page.getByRole("button", { name: "Catch me up", exact: true }).click();
   const panel = page.getByRole("region", { name: "Catch me up", exact: true });
   await expect(panel.getByRole("alert")).toContainText("No messages were archived");

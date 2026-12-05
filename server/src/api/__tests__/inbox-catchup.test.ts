@@ -28,6 +28,18 @@ const model: CatchupModel = async task => {
   return { context: "The arm has repeatedly been blocked by the same file claim.",
     action: "Please release the claim on src/app.ts for task 1." };
 };
+test("catch-up limits persist across route instances and reject invalid updates", async () => {
+  const app = appWith();
+  const path = "/inbox/catch-up/settings";
+  expect((await (await app.request(path)).json()).settings).toEqual({ inputBytes: 100000, batchMessages: 64 });
+  const settings = { inputBytes: 1000000, batchMessages: 512 };
+  expect((await app.request(path, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(settings) })).status).toBe(200);
+  expect((await (await appWith().request(path)).json()).settings).toEqual(settings);
+  for (const invalid of [{ ...settings, inputBytes: 0 }, { ...settings, inputBytes: 4000001 }, { ...settings, batchMessages: 1.5 }]) {
+    expect((await app.request(path, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(invalid) })).status).toBe(400);
+  }
+  expect((await (await appWith().request(path)).json()).settings).toEqual(settings);
+});
 function appWith(analyst = model, effect = "open") {
   const app = new Hono();
   app.route("/inbox", createInboxCatchupRoutes({ coleoDir: root, planner: async (sources, progress) =>
@@ -168,6 +180,21 @@ test("persistent schema errors identify the stage without archiving originals", 
   expect(job.error).toContain("response failed validation");
   expect(await inbox.list("new")).toHaveLength(1);
   expect(await inbox.list("archive")).toEqual([]);
+});
+test("a malformed final draft reaches review and Apply keeps the linked original in the inbox", async () => {
+  const original = await message();
+  const before = await readFile(original.filePath!);
+  const app = appWith(async (task, input, schema) => task.startsWith("Propose")
+    ? model(task, input, schema) : { context: "Missing action field" });
+  const job = await review(app);
+  expect(job.status).toBe("review");
+  expect(job.plan?.actions[0]?.context).toContain("action (invalid_type)");
+  expect(job.plan?.archiveSourceIds).toEqual([]);
+  expect((await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" })).status).toBe(200);
+  expect(await readFile(original.filePath!)).toEqual(before);
+  expect(await inbox.list("archive")).toHaveLength(0);
+  const summary = (await inbox.list("new")).find(mail => mail.id !== original.id);
+  expect(summary?.body).toContain("mailbox=inbox&thread=");
 });
 test("existing reviews gain archive subject lists without another analysis", async () => {
   await message("Original question");

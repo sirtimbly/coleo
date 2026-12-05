@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { join } from "path";
-import { getColeoDir } from "../context";
+import { getApiConfig, getColeoDir } from "../context";
+import { openUpstreamReport } from "./upstream-report";
 import {
   getOpenDiscoveries,
   getTaskDiscoveries,
@@ -13,9 +14,27 @@ import {
   toDiscovery,
   type DiscoveryRow,
 } from "./discoveries-db";
+import type { UpstreamReport } from "../../shared/upstream-problems";
 
 export function registerDiscoveriesCommands(program: Command): void {
   const discoveriesCmd = program.command("discoveries").description("Discovery analysis tools");
+
+  discoveriesCmd.command("report-upstream <id>")
+    .description("Review a public Coleo issue in your browser or submit it with your local GitHub CLI")
+    .option("--gh", "Create the issue using your signed-in local gh account")
+    .action(async (id: string, options: { gh?: boolean }) => {
+      const { apiUrl, headers } = getApiConfig();
+      const result = await openUpstreamReport(Boolean(options.gh), async input => {
+        const response = await fetch(`${apiUrl}/api/discoveries/${encodeURIComponent(id)}/upstream-report`,
+          { method: "POST", headers, body: JSON.stringify(input), signal: AbortSignal.timeout(65_000) });
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.error ?? `Report preparation failed (HTTP ${response.status})`);
+        }
+        return await response.json() as UpstreamReport;
+      });
+      console.log(result);
+    });
 
   discoveriesCmd
     .command("summarize")

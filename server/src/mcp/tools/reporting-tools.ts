@@ -5,6 +5,8 @@
  */
 
 import { z } from "zod";
+import { upstreamProblemCodes } from "../../shared/upstream-problems";
+import { BUILD_COMMIT } from "../../version";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Discovery } from "../../types";
 import { broadcast } from "../../api/websocket";
@@ -27,6 +29,7 @@ export function registerReportingTools(server: McpServer): void {
 			description:
 				"Report something interesting found while working. Use during exploration phase to report context gaps, ambiguous requirements, blockers, related code, and suggested approaches.",
 			inputSchema: {
+				upstream_problem: z.enum(upstreamProblemCodes).optional().describe("Set only for a reproduced defect in Coleo itself: task-list-lookup when briefing pagination and context lookup fail for a listed task, or briefing-bug-id when a briefing supplies a task ID for a bug operation. Use other-runtime for another reproduced Coleo defect requiring a reviewed public draft. Omit for project bugs."),
 				kind: z
 					.enum([
 						"test_failure",
@@ -66,8 +69,9 @@ export function registerReportingTools(server: McpServer): void {
 					),
 			},
 		},
-		async ({ kind, title, details, file, line, severity, task_id, phase }) => {
+		async ({ kind, title, details, file, line, severity, task_id, phase, upstream_problem }) => {
 			const discovery: Discovery = {
+				...(upstream_problem ? { upstreamProblem: upstream_problem, observedCommit: BUILD_COMMIT } : {}),
 				kind,
 				title,
 				details,

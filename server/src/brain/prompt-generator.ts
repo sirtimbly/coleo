@@ -843,11 +843,13 @@ export async function generateContextBundle(
 ): Promise<ContextBundleResult | null> {
 	const { db, projectRoot } = ctx;
 
-	const task = await getTaskBySubject(db, taskSubject);
+	const assignment = await getTaskBySubject(db, taskSubject);
 
-	if (!task) {
+	if (!assignment) {
 		return null;
 	}
+
+	const { task, identity } = assignment;
 
 	// 3. Get discoveries relevant to the task
 	const discoveries = await getOpenDiscoveries(db);
@@ -871,13 +873,14 @@ export async function generateContextBundle(
 	const plan = await readCurrentPlan(projectRoot, ctx.workspace);
 
 	// 6. Generate instructions based on task classification
-	const instructions = generateInstructions(task);
+	const instructions = generateInstructions(task, identity);
 
 	const fullOutput = buildContextBundle(task, {
 		discoverySummary,
 		completedTasks,
 		planExcerpt: plan.currentPhase || plan.content,
 		instructions,
+		identity,
 	});
 
 	return {
@@ -1171,10 +1174,14 @@ async function getTaskRelatedDiscoveries(
 	}
 }
 
+type AssignmentIdentity =
+	| { kind: "bug"; bugId: string; status: string }
+	| { kind: "task"; linkedBug?: { id: string; status: string }; unmappedInvestigation?: boolean };
+
 async function getTaskBySubject(
 	db: BrainDb,
 	subject: string,
-): Promise<Task | null> {
+): Promise<{ task: Task; identity: AssignmentIdentity } | null> {
 	try {
 		const normalized = subject.trim();
 		if (!normalized) {
@@ -1193,7 +1200,20 @@ async function getTaskBySubject(
 			);
 
 		if (result) {
+			const investigation = result.id.startsWith("bug-investigate-");
+			let bug: ReturnType<BrainDb["getBug"]> = null;
+			try {
+				bug = investigation && result.sourceRef ? db.getBug(result.sourceRef) : null;
+			} catch {
+				// A failed lookup cannot verify a source bug.
+			}
 			return {
+				identity: {
+					kind: "task",
+					linkedBug: bug ? { id: bug.id, status: bug.status } : undefined,
+					unmappedInvestigation: investigation && !bug,
+				},
+				task: {
 				id: result.id,
 				subject: result.subject,
 				description: result.description,
@@ -1203,6 +1223,7 @@ async function getTaskBySubject(
 				createdAt: new Date(),
 				updatedAt: new Date(),
 				context: result.context,
+				},
 			};
 		}
 	} catch {
@@ -1215,6 +1236,8 @@ async function getTaskBySubject(
 	}
 
 	return {
+		identity: { kind: "bug", bugId: bug.id, status: bug.status },
+		task: {
 		id: bug.id,
 		subject: bug.title,
 		description: bug.description,
@@ -1226,6 +1249,7 @@ async function getTaskBySubject(
 		context: bug.errorDetails
 			? { notes: `Bug error details: ${bug.errorDetails}` }
 			: undefined,
+		},
 	};
 }
 
@@ -1246,9 +1270,10 @@ async function getBugBySubject(
 			return null;
 		}
 		const normalizedLower = normalized.toLowerCase();
-		const bugs = db.listBugs({ limit: 200 });
+		const exactBug = db.getBug(normalized);
+		const bugs = exactBug ? [] : db.listBugs({ limit: 200 });
 		const result =
-			bugs.find((bug) => bug.id === normalized) ||
+			exactBug ||
 			bugs.find((bug) => bug.title.trim().toLowerCase() === normalizedLower) ||
 			bugs.find((bug) => bug.title.toLowerCase().includes(normalizedLower));
 
@@ -1284,14 +1309,11 @@ function mapBugStatusToTaskStatus(status: string): Task["status"] {
 	}
 }
 
-function generateInstructions(task: Task): string {
+function generateInstructions(task: Task, identity: AssignmentIdentity = { kind: "task" }): string {
 	const classification = task.classification?.toLowerCase() || task.domain?.toLowerCase() || "development";
 	const domain = task.domain?.toLowerCase() || "";
 	const subject = task.subject.toLowerCase();
-	const isBugTask =
-		domain === "bug_fix" ||
-		task.id.startsWith("bug-") ||
-		subject.includes("bug");
+	const isBugTask = identity.kind === "bug";
 
 	// These domain-specific instructions are embedded directly into the
 	// `get_full_briefing` response, so keep them short, operational, and safe to
@@ -1334,7 +1356,7 @@ ${task.description}
 ## Bug-Fix Specific
 
 - Use \`claim_bug\` if this bug is not already assigned.
-- Use \`update_bug_status\` as you move through investigating -> fixing -> verifying -> resolved.
+- Use \`update_bug_status\` only when evidence supports a change; verify the current status first.
 - Include a concrete \`resolution\` when marking a bug resolved.
 - Do not use \`complete_task\` with bug IDs.`
 		);
@@ -1362,7 +1384,7 @@ ${task.description}
 		);
 	}
 
-	return baseInstructions + getClassificationPrompt(classification);
+	return baseInstructions + getClassificationPrompt(classification === "bug_fix" ? "development" : classification);
 }
 
 function buildContextBundle(
@@ -1372,23 +1394,24 @@ function buildContextBundle(
 		completedTasks: Array<{ subject: string; completedAt?: string }>;
 		planExcerpt: string;
 		instructions: string;
+		identity: AssignmentIdentity;
 	},
 ): string {
 	// Format the LLM-summarized discoveries
 	const discoverySection = formatDiscoverySummary(context.discoverySummary);
 	const attachmentSection = formatTaskAttachmentList(task.context?.attachments);
-	const isBugTask =
-		(task.domain?.toLowerCase() || "") === "bug_fix" ||
-		task.id.startsWith("bug-");
-	const completionGuidance = isBugTask
-		? `For bug workflows, use update_bug_status:
-- bug_id: "${task.id}"
-- status: one of investigating | fixing | verifying | resolved | closed
-- resolution: required when marking as resolved`
-		: `When you complete the task, use the complete_task MCP tool with:
-- task_id: "${task.id}"
-- summary: What you accomplished
-- artifacts: Any files changed or created`;
+	const identity = context.identity;
+	const completionGuidance = identity.kind === "bug"
+		? `Bug ID: "${identity.bugId}" (current status: ${identity.status})
+Use update_bug_status for this bug when the evidence warrants a status change. Include a resolution when resolving it.`
+		: `Task ID: "${task.id}"
+Use complete_task with this task_id, a summary, and artifacts when the task is complete.
+${identity.linkedBug
+	? `Verified source bug ID: "${identity.linkedBug.id}" (current status: ${identity.linkedBug.status}). Use update_bug_status only for this bug when evidence warrants a change; do not reopen or resolve it merely because the task status changed.`
+	: identity.unmappedInvestigation
+		? "No verified source bug mapping is available. Do not use the task ID as a bug ID; verify the mapping before updating a bug."
+		: "This is a task record; do not use its ID as a bug ID."}
+Task completion and bug status are independent; track any separate follow-up defect under its own bug ID.`;
 
 	return `=== OCTOPAI TASK ASSIGNMENT ===
 
@@ -1396,7 +1419,7 @@ function buildContextBundle(
 Subject: ${task.subject}
 Priority: ${task.priority}
 Classification: ${task.domain || "development"}
-ID: ${task.id}
+${identity.kind === "bug" ? "Bug ID" : "Task ID"}: ${task.id}
 
 ## TASK DESCRIPTION
 ${task.description}

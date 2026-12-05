@@ -1,3 +1,5 @@
+import type { UpstreamProblem } from "../shared/upstream-problems";
+
 /**
  * Core types for Octopai
  */
@@ -300,6 +302,8 @@ export type MessageType =
 
 // Discovery report from an arm
 export interface Discovery {
+  upstreamProblem?: UpstreamProblem;
+  observedCommit?: string | null;
   kind: "test_failure" | "unused_code" | "security_issue" | "performance" | "pattern" | "missing_context" | "ambiguous_requirement" | "potential_blocker" | "related_code" | "suggested_approach" | "other";
   title: string;
   details: string;

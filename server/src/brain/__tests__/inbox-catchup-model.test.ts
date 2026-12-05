@@ -5,6 +5,17 @@ import { mapCatchupWork } from "../inbox-catchup-workers";
 import { batchJevCatchupQuestions } from "../inbox-catchup-questions";
 
 const config = { provider: "openai", model: "reasoning-model", apiKey: "test-private-key", baseUrl: "https://provider.test/v1" };
+test("configured large discovery budgets reach the transport without the legacy 512KB cap", async () => {
+  let calls = 0;
+  const request: typeof fetch = Object.assign(async () => {
+    calls++;
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: '{"ok":true}' } }] });
+  }, { preconnect: fetch.preconnect });
+  const model = createCatchupModel({ config, request, maxInputBytes: 1_064_000 });
+  expect(await model("Review", { body: "x".repeat(600_000) })).toEqual({ ok: true });
+  await expect(model("Review", { body: "x".repeat(1_100_000) })).rejects.toThrow("context budget exceeded");
+  expect(calls).toBe(1);
+});
 test("uses the configured Brain model and enforces structured responses", async () => {
   let payload: Record<string, unknown> = {};
   const request: typeof fetch = Object.assign(async (_input: unknown, init?: RequestInit) => {

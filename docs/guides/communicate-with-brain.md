@@ -249,3 +249,45 @@ If the Brain can't determine what to do with your message, it will:
 ---
 
 The Brain is designed to be your interface to a team of AI agents. The more you communicate, the better it learns your preferences and work patterns.
+
+## Reporting a Coleo runtime defect upstream
+
+An arm can set `upstream_problem` on `report_discovery` when it reproduces a Coleo defect:
+
+| Code | Observation |
+| --- | --- |
+| `task-list-lookup` | Instructions list a task, briefing pagination fails, and context lookup cannot retrieve the listed task. |
+| `other-runtime` | Another reproduced Coleo defect. The operator supplies a public draft. |
+| `briefing-bug-id` | An investigation briefing supplies a task ID for an operation that requires a bug ID. |
+
+The Brain records the discovery locally and keeps its impact on a linked project
+task. It routes maintenance of Coleo to the upstream reporter. Existing discoveries
+without a code continue through project triage.
+
+In the Discoveries sheet, select a Coleo runtime discovery and choose **Prepare
+GitHub issue**. Coleo checks that the observed commit matches the published release
+and looks for an existing issue. Choose **View GitHub issue** to see a match, or
+**Review draft on GitHub** to edit the title and description and submit from your
+GitHub account. Closing the draft simply cancels filing.
+
+From a terminal connected to the originating Coleo instance, run:
+
+```sh
+coleo discoveries report-upstream <discovery-id>
+```
+
+This opens the draft in your local browser and prints the link for headless use.
+Add `--gh` to create a prepared issue directly with your signed-in local GitHub CLI.
+If local gh authentication is unavailable, Coleo offers the browser draft. The API
+server uses public GitHub reads and requires no GitHub credentials.
+
+Built-in drafts include the public symptom, release tag, commit and a signature.
+For a new symptom, fill in the reproduction steps in the browser. Installations
+that already supply a reviewed `<discovery-id>.json` draft with a `title` and
+`description` in `COLEO_UPSTREAM_DRAFT_DIR` can also use it with `--gh`.
+Project logs, task IDs and private discovery text stay local. Keep the signature
+in the issue body so Coleo can find and link it on a later check.
+
+The reporting MCP, Brain and API must agree on the tagged build. Source runs,
+development builds, security discoveries and reports without build provenance
+stay local.

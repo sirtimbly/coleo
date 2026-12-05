@@ -126,7 +126,7 @@ export async function recoverInterruptedCatchup(root: string, job: CatchupJob): 
   } catch { return job; } // Keep a recovery-required job visible; never report false success.
 }
 
-export async function snapshotCatchup(root: string): Promise<CatchupSnapshot[]> {
+export async function snapshotCatchup(root: string, options: { continuous?: boolean } = {}): Promise<CatchupSnapshot[]> {
   const inbox = new Maildir(join(root, "mail", "inbox"));
   const sent = new Maildir(join(root, "mail", "sent"));
   const [fresh, read, sentNew, sentRead, archived] = await Promise.all([
@@ -135,8 +135,8 @@ export async function snapshotCatchup(root: string): Promise<CatchupSnapshot[]> 
     inbox.list("archive", { strict: true }),
   ]);
   const unread = [...fresh, ...read].filter(message => !message.flags.seen && !message.flags.trashed);
-  if (!unread.length) return [];
-  const oldest = unread.reduce((min, message) => Math.min(min, message.date.getTime()), Infinity);
+  if (!unread.length && !options.continuous) return [];
+  const oldest = options.continuous ? -Infinity : unread.reduce((min, message) => Math.min(min, message.date.getTime()), Infinity);
   const entries: Array<{ message: MailMessage; mailbox: "inbox" | "sent" | "archive"; unread: boolean }> = [
     ...[...fresh, ...read].filter(message => !message.flags.trashed && message.date.getTime() >= oldest)
       .map(message => ({ message, mailbox: "inbox" as const, unread: !message.flags.seen })),
@@ -146,8 +146,10 @@ export async function snapshotCatchup(root: string): Promise<CatchupSnapshot[]> 
       .map(message => ({ message, mailbox: "archive" as const, unread: false })),
   ];
   entries.sort((a, b) => a.message.date.getTime() - b.message.date.getTime() || a.message.id.localeCompare(b.message.id));
-  return entries.map(({ message, mailbox, unread }, index) => ({
-    id: `source-${index}`, from: message.from, subject: message.subject, body: message.body,
+  return entries.filter(({ message }) => !options.continuous || !message.headers["x-coleo-catchup-id"])
+    .map(({ message, mailbox, unread }, index) => ({
+    id: options.continuous ? `message-${hash(`${mailbox === "sent" ? "sent" : "received"}:${message.id}`)}` : `source-${index}`,
+    from: message.from, subject: message.subject, body: message.body,
     headers: Object.fromEntries(Object.entries(message.headers).filter(([key]) =>
       /^(message-id|in-reply-to|references|x-coleo-(task|arm|bug|request|thread)-id)$/i.test(key))),
     timestamp: message.date.toISOString(), mailbox, unread, messageId: message.id,

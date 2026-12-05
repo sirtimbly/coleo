@@ -7,6 +7,7 @@ import { generateContextBundle } from "../prompt-generator";
 import type {
   BrainArmListFilters,
   BrainBugListFilters,
+  BrainBugRecord,
   BrainDb,
   BrainDiscoveryListFilters,
   BrainStatusReportListFilters,
@@ -19,7 +20,7 @@ import type {
 } from "../db-client";
 
 class MockBrainDb implements BrainDb {
-  constructor(private readonly tasks: BrainTaskRecord[]) {}
+  constructor(private readonly tasks: BrainTaskRecord[], private readonly bugs: BrainBugRecord[] = []) {}
 
   listTasks(filters?: BrainTaskListFilters): BrainTaskRecord[] {
     let rows = [...this.tasks];
@@ -54,11 +55,11 @@ class MockBrainDb implements BrainDb {
   }
 
   listBugs(_filters?: BrainBugListFilters) {
-    return [];
+    return this.bugs;
   }
 
-  getBug(_bugId: string) {
-    return null;
+  getBug(bugId: string) {
+    return this.bugs.find((bug) => bug.id === bugId) ?? null;
   }
 
   listDiscoveries(_filters?: BrainDiscoveryListFilters) {
@@ -143,5 +144,68 @@ describe("prompt generator attachments", () => {
     expect(result?.fullOutput).toContain(
       "![broken-modal.png](https://assets.example.test/uploads/upload-42/content?token=abc)",
     );
+  });
+});
+
+
+describe("briefing record identity", () => {
+  const now = "2026-02-01T00:00:00.000Z";
+  const task: BrainTaskRecord = {
+    id: "bug-investigate-1", subject: "Investigate Bug: source", description: "Investigate",
+    status: "pending", priority: "high", sourceType: "discovery", sourceRef: "bug-source",
+    phase: null, domain: "bug_fix", classification: "development", assignedTo: null,
+    dependencyBlocked: false, consensusStatus: null, sortOrder: null, orderKey: null,
+    createdAt: now, updatedAt: now, completedAt: null,
+  };
+  const source: BrainBugRecord = {
+    id: "bug-source", title: "source", description: "source defect", source: "system_detected",
+    status: "resolved", priority: "high", assigneeArmId: null, errorDetails: null,
+    createdAt: now, updatedAt: now,
+  };
+  const followup: BrainBugRecord = { ...source, id: "bug-followup", title: "routing defect", status: "investigating" };
+
+  async function briefing(tasks: BrainTaskRecord[], bugs: BrainBugRecord[], id: string): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "coleo-identity-"));
+    try {
+      const result = await generateContextBundle({ projectRoot: root, coleoDir: root, db: new MockBrainDb(tasks, bugs) }, id);
+      expect(result).not.toBeNull();
+      return result!.fullOutput;
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it("separately identifies a task and its verified resolved source bug", async () => {
+    const output = await briefing([task], [source, followup], task.id);
+    expect(output).toContain('Task ID: "bug-investigate-1"');
+    expect(output).toContain('Verified source bug ID: "bug-source" (current status: resolved)');
+    expect(output).toContain("Use complete_task");
+    expect(output).toContain("do not reopen or resolve it merely because the task status changed");
+    expect(output).not.toContain('bug_id: "bug-investigate-1"');
+    expect(output).not.toContain("bug-followup");
+    expect(followup.status).toBe("investigating");
+  });
+
+  it("uses task instructions even for bug-named task-only work", async () => {
+    const output = await briefing([{ ...task, id: "bug-fix-task", sourceRef: null }], [], "bug-fix-task");
+    expect(output).toContain('Task ID: "bug-fix-task"');
+    expect(output).toContain("Use complete_task");
+    expect(output).not.toContain("update_bug_status");
+  });
+
+  it("reports missing or invalid investigation mappings without substituting an ID", async () => {
+    for (const sourceRef of [null, "missing-bug", "bug-followup-missing"]) {
+      const output = await briefing([{ ...task, sourceRef }], [followup], task.id);
+      expect(output).toContain("No verified source bug mapping is available");
+      expect(output).not.toContain("Verified source bug ID");
+      expect(output).not.toContain('bug_id: "bug-investigate-1"');
+    }
+  });
+
+  it("uses bug-specific guidance for an actual bug record", async () => {
+    const output = await briefing([], [followup], followup.id);
+    expect(output).toContain('Bug ID: "bug-followup" (current status: investigating)');
+    expect(output).toContain("update_bug_status");
+    expect(output).not.toContain('Task ID: "bug-followup"');
   });
 });

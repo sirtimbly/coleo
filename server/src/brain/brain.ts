@@ -1,3 +1,5 @@
+import { isUpstreamProblem } from "../shared/upstream-problems";
+import { BUILD_COMMIT } from "../version";
 import { subjectToken } from "../nats/subject-token";
 import { builtinEnabled, type BuiltinResponsibility } from "./responsibilities";
 import { acquirePlanEvaluation } from "../project-setup/evaluation-lock";
@@ -942,6 +944,10 @@ export class Brain {
 			this.log("CRITICAL: API server unhealthy, skipping poll cycle");
 			return;
 		}
+
+		// The API owns the durable, coalesced worker; this schedules work only.
+		// It never waits for models or changes the operator's mailbox.
+		await this.apiRequest("/api/workbench/inbox/action-threads/refresh", { method: "POST" });
 
 		// If database is down, we can't do anything meaningful
 		if (!infraHealth.components.database.healthy) {
@@ -4381,13 +4387,15 @@ ${originalTask.id}`;
 	): Promise<void> {
 		const discoveryId = `disc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 		const now = new Date().toISOString();
-		await this.apiRequest("/api/discoveries", {
+		const stored = await this.apiRequest<{ discovery: { metadata?: Record<string, unknown> } }>("/api/discoveries", {
 			method: "POST",
 			body: JSON.stringify({
 				id: discoveryId,
 				armId,
 				armName: armId,
 				kind: discovery.kind,
+				upstreamProblem: discovery.upstreamProblem,
+				observedCommit: discovery.observedCommit === BUILD_COMMIT ? BUILD_COMMIT : null,
 				title: discovery.title,
 				details: discovery.details,
 				filePath: discovery.file || null,
@@ -4398,11 +4406,13 @@ ${originalTask.id}`;
 				phase: discovery.phase || null,
 			}),
 		});
+		if (discovery.upstreamProblem && stored?.discovery?.metadata?.upstreamProblem !== discovery.upstreamProblem) {
+			throw new Error("API did not persist the Coleo upstream classification");
+		}
 		this.log(`Stored discovery: ${discovery.title} (${discovery.kind})`);
-		this.rememberProcessedSignal(this.processedDiscoveryIds, discoveryId);
-
 		await this.applyDiscoveryActions({
 			id: discoveryId,
+			metadata: stored?.discovery?.metadata,
 			armId,
 			armName: armId,
 			kind: discovery.kind,
@@ -4417,6 +4427,7 @@ ${originalTask.id}`;
 			createdAt: now,
 			updatedAt: now,
 		});
+		this.rememberProcessedSignal(this.processedDiscoveryIds, discoveryId);
 	}
 
 	private async processPersistedDiscovery(discovery: {
@@ -4434,6 +4445,7 @@ ${originalTask.id}`;
 		phase?: string | null;
 		createdAt: string;
 		updatedAt: string;
+		metadata?: Record<string, unknown>;
 	}): Promise<void> {
 		await this.applyDiscoveryActions(discovery);
 		this.rememberProcessedSignal(this.processedDiscoveryIds, discovery.id);
@@ -4454,6 +4466,7 @@ ${originalTask.id}`;
 		phase?: string | null;
 		createdAt: string;
 		updatedAt: string;
+		metadata?: Record<string, unknown>;
 	}): Promise<void> {
 		const severity = discovery.severity || "info";
 		const fileInfo = discovery.filePath
@@ -4490,6 +4503,15 @@ ${originalTask.id}`;
 					.join("\n\n");
 				await this.sendPromptToArm(task.assignedTo, followupPrompt);
 			}
+		}
+
+		if (isUpstreamProblem(discovery.metadata?.upstreamProblem)) {
+			const result = await this.apiRequest<{ detail: string }>(
+				`/api/discoveries/${encodeURIComponent(discovery.id)}/stage-upstream-report`, { method: "POST" }, 65_000);
+			if (!result) throw new Error("Could not route Coleo runtime discovery");
+			this.log(`Upstream discovery ${discovery.id}: ${result.detail}`);
+			await this.recordDiscoveryHandlingComment(discovery.id, { status: "acknowledged", comment: result.detail });
+			return;
 		}
 
 		if (severity === "error" || severity === "warning") {

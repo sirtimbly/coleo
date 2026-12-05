@@ -62,6 +62,8 @@ Use the 'report_discovery' tool with these kinds:
 
 **IMPORTANT**: Include the \`task_id\` and set \`phase: "exploration"\` when reporting discoveries during exploration.
 
+For a reproduced Coleo tooling defect, supply the matching upstream_problem code in report_discovery. Record the effect on your current task locally. Project defects and ambiguous failures use ordinary discoveries.
+
 ### When to Skip Exploration
 
 You may skip or minimize exploration if:
