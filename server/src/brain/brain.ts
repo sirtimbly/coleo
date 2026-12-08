@@ -2996,14 +2996,14 @@ export class Brain {
 		return mapApiTask(response.task);
 	}
 
-	private async getTaskDependenciesFromApi(taskId: string): Promise<string[]> {
+	private async getTaskDependenciesFromApi(taskId: string): Promise<string[] | null> {
 		const response = await this.apiRequest<{
 			task: {
 				id: string;
 			};
 			dependencies?: string[];
 		}>(`/api/tasks/${encodeURIComponent(taskId)}`);
-		return response?.dependencies || [];
+		return response?.dependencies ?? null;
 	}
 
 	private async listTaskCommentsFromApi(taskId: string): Promise<
@@ -9812,6 +9812,7 @@ ${conflictList}
 			let unblockedCount = 0;
 			for (const task of candidates) {
 				const dependencies = await this.getTaskDependenciesFromApi(task.id);
+				if (!dependencies) continue; // A failed read cannot release a waiting task.
 				const ready = dependencies.every(
 					(depId) => taskStatusById.get(depId) === "completed",
 				);

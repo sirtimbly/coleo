@@ -190,6 +190,11 @@ export function getMigrations(): Migration[] {
     ["076_arm_session_token_breakdown", "ALTER TABLE arm_session_usage ADD COLUMN token_breakdown TEXT"],
     ["077_arm_launch_pricing", MIGRATION_077_ARM_LAUNCH_PRICING],
     ["078_arm_message_run", MIGRATION_078_ARM_MESSAGE_RUN],
+    ["079_task_splits", `CREATE TABLE task_splits (
+      parent_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      request_id TEXT NOT NULL, request_hash TEXT NOT NULL, result TEXT NOT NULL,
+      PRIMARY KEY(parent_id, request_id)
+    );`],
 	];
   return migrations.map(([name, sql, columns]) => ({
     name, sql, columns,

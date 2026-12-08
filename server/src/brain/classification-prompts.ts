@@ -4,7 +4,7 @@
  */
 export const CLASSIFICATION_PROMPT_VERSION = "1";
 
-const UNIVERSAL_TOOLS = ["get_full_briefing", "claim_task", "submit_status_report", "complete_task", "report_discovery"] as const;
+const UNIVERSAL_TOOLS = ["get_full_briefing", "claim_task", "split_task", "submit_status_report", "complete_task", "report_discovery"] as const;
 const CLASSIFICATION_TOOLS: Readonly<Record<string, readonly string[]>> = {
 	architect: ["get_documentation", "find_relevant_docs", "share_note", "request_approval"],
 	development: ["get_documentation", "check_documentation_changes", "share_note", "request_approval"],

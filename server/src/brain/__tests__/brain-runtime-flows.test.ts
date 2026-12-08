@@ -324,7 +324,11 @@ describe("Brain runtime flows", () => {
              FROM tasks WHERE id = ?`,
           )
           .get(taskId) as TaskRow | null;
-        return row ? ({ task: mapTaskRow(row) } as T) : (null as T);
+        if (!row) return null as T;
+        const dependencies = db.query<{ depends_on_task_id: string }, [string]>(
+          "SELECT depends_on_task_id FROM task_dependencies WHERE task_id=?",
+        ).all(taskId);
+        return { task: mapTaskRow(row), dependencies: dependencies.map(d => d.depends_on_task_id) } as T;
       }
 
       if (path === "/api/bugs" && options.method === "POST") {

@@ -316,8 +316,9 @@ export class ApiDatabase implements McpDb, BrainDb {
 				autoDetected: boolean;
 				reason: string | null;
 			}>;
-		}>("GET", `/api/tasks/${encodeURIComponent(taskId)}/dependencies`, undefined, true);
-		return response?.dependencies || [];
+		}>("GET", `/api/tasks/${encodeURIComponent(taskId)}/dependencies`);
+		if (!Array.isArray(response?.dependencies)) throw new Error(`Could not read prerequisites for task ${taskId}`);
+		return response.dependencies;
 	}
 
 	upsertTaskDependency(input: BrainTaskDependencyUpsertInput): void {

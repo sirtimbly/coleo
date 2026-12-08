@@ -387,6 +387,9 @@ describe("Brain runtime flows", () => {
 
         return {
           task: taskFromRow(row),
+          dependencies: db.query<{ depends_on_task_id: string }, [string]>(
+            "SELECT depends_on_task_id FROM task_dependencies WHERE task_id=?",
+          ).all(taskId).map(d => d.depends_on_task_id),
         } as T;
       }
 

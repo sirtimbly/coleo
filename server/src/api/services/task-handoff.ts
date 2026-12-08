@@ -26,7 +26,7 @@ function isCompletePreparedPayload(payload: unknown, task: HandoffTask): payload
 }
 
 /** Persist the draft, its dependency edges, and its handoff together. */
-export function createPreparedTask(db: Database, input: PreparedTaskRequest): PreparedTaskResponse {
+export function createPreparedTask(db: Database, input: PreparedTaskRequest, sourceType: "plan" | "proposal" = "plan"): PreparedTaskResponse {
 	return db.transaction((): PreparedTaskResponse => {
 		const dependencies = [...new Set(input.dependencies)];
 		for (const id of dependencies) {
@@ -41,12 +41,12 @@ export function createPreparedTask(db: Database, input: PreparedTaskRequest): Pr
 		db.run(`INSERT INTO tasks (
 			id, subject, description, status, priority, source_type, source_ref, context,
 			prepared_by_arm_id, prepared_at, created_at, updated_at
-		) VALUES (?, ?, ?, 'draft', ?, 'plan', ?, ?, ?, ?, ?, ?)`, [
-			taskId, input.subject, input.description, input.priority, input.sourceRef,
+		) VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?)`, [
+			taskId, input.subject, input.description, input.priority, sourceType, input.sourceRef,
 			JSON.stringify(prepared), input.preparedBy, now, now, now,
 		]);
 		for (const id of dependencies) {
-			db.run("INSERT INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)", [taskId, id]);
+			db.run("INSERT INTO task_dependencies (task_id, depends_on_task_id, auto_detected) VALUES (?, ?, 0)", [taskId, id]);
 		}
 		db.run(`INSERT INTO task_handoffs
 			(id, task_id, status, prepared_by, prepared_at, queued_at, payload)
@@ -80,8 +80,11 @@ export function activateTaskHandoff(db: Database, handoffId: string): { taskId: 
 		// Preparation can declare dependencies that have not yet been copied into
 		// the graph. Resolve exact task/plan references and fail closed on ambiguity.
 		for (const reference of payload.dependencies as string[]) {
-			const matches = db.query("SELECT id, status FROM tasks WHERE id = ? OR source_ref = ? OR plan_line_uid = ?")
-				.all(reference, reference, reference) as Array<{ id: string; status: string }>;
+			// A follow-up may use the prerequisite's ID as provenance. An exact ID always wins.
+			const exact = db.query<{ status: string }, [string]>("SELECT status FROM tasks WHERE id = ?").get(reference);
+			const matches = exact ? [exact] : db.query<{ status: string }, [string, string]>(
+				"SELECT status FROM tasks WHERE source_ref = ? OR plan_line_uid = ?",
+			).all(reference, reference);
 			if (matches.length !== 1 || matches[0]!.status !== "completed") {
 				throw new HttpError(409, `Task dependency is not satisfied: ${reference}`);
 			}
