@@ -21,6 +21,7 @@ import {
 } from '@/design-system/WorkbenchSurface';
 import { WorkbenchProfileManager } from '@/workbench/WorkbenchProfileManager';
 import { WorkspaceRepositories } from '@/components/WorkspaceRepositories';
+import { InboxCatchupSettings } from '@/components/InboxCatchupSettings';
 
 const themeOptions = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -271,6 +272,8 @@ export function SettingsPage() {
           <WorkbenchProfileManager />
         </CardContent>
       </Card>
+
+      <InboxCatchupSettings />
 
       <Card>
         <CardHeader>

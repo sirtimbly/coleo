@@ -247,6 +247,7 @@ function BrainConfigSection({
   const [maxArms, setMaxArms] = useState(config?.maxArms || 8);
   const [provider, setProvider] = useState(config?.provider || 'openai');
   const [model, setModel] = useState(config?.model || 'gpt-5.6-luna');
+  const [modelProvider, setModelProvider] = useState(config?.modelProvider ?? 'api');
   const modelOptions = models.some((option) => option.id === model)
     ? models
     : [{ id: model, name: model }, ...models];
@@ -256,6 +257,7 @@ function BrainConfigSection({
       setPollIntervalMs(config?.pollIntervalMs || 30000);
       setMaxArms(config?.maxArms || 8);
       setProvider(config?.provider || 'openai');
+      setModelProvider(config?.modelProvider ?? 'api');
       setModel(config?.model || 'gpt-5.6-luna');
     }
   }, [config, isEditing]);
@@ -267,6 +269,7 @@ function BrainConfigSection({
         maxArms,
         provider,
         model,
+        ...(!config?.providerOverride && { modelProvider }),
       });
       await onUpdate();
       setIsEditing(false);
@@ -284,32 +287,47 @@ function BrainConfigSection({
       {!config ? <DenseRowSkeleton /> : isEditing ? (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="brainProvider" className="text-sm text-muted-foreground block mb-1">Provider</label>
-              <select
-                id="brainProvider"
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-                className="w-full px-3 py-2 bg-secondary border border-border rounded-md"
-              >
-                <option value="openai">OpenAI</option>
-                <option value="coming-soon" disabled>More coming soon</option>
+            <div className="sm:col-span-2">
+              <label htmlFor="brainModelProvider" className="text-sm text-muted-foreground block mb-1">Brain model provider</label>
+              <select id="brainModelProvider" value={modelProvider} disabled={Boolean(config.providerOverride)}
+                aria-describedby="brainModelProviderHelp" className="w-full px-3 py-2 bg-secondary border border-border rounded-md"
+                onChange={event => setModelProvider(event.target.value === 'codex-cli' ? 'codex-cli' : 'api')}>
+                <option value="api">Brain API key (metered)</option>
+                <option value="codex-cli">Local Codex CLI (ChatGPT subscription)</option>
               </select>
+              <p id="brainModelProviderHelp" className="mt-1 text-xs text-muted-foreground">
+                Used for Prepare plan, task preparation, inbox analysis, and background Brain work.
+                {config.providerOverride && ` Set by ${config.providerOverride} on the server.`}
+              </p>
             </div>
-            <div>
-              <label htmlFor="brainModel" className="text-sm text-muted-foreground block mb-1">Model</label>
-              <select
-                id="brainModel"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className="w-full px-3 py-2 bg-secondary border border-border rounded-md"
-              >
-                {modelOptions.map((option) => (
-                  <option key={option.id} value={option.id}>{option.name}</option>
-                ))}
-              </select>
-              {modelsError && <p className="mt-1 text-xs text-warning">{modelsError}</p>}
-            </div>
+            {modelProvider === 'api' && <>
+              <div>
+                <label htmlFor="brainProvider" className="text-sm text-muted-foreground block mb-1">Provider</label>
+                <select
+                  id="brainProvider"
+                  value={provider}
+                  onChange={(e) => setProvider(e.target.value)}
+                  className="w-full px-3 py-2 bg-secondary border border-border rounded-md"
+                >
+                  <option value="openai">OpenAI</option>
+                  <option value="coming-soon" disabled>More coming soon</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="brainModel" className="text-sm text-muted-foreground block mb-1">Model</label>
+                <select
+                  id="brainModel"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="w-full px-3 py-2 bg-secondary border border-border rounded-md"
+                >
+                  {modelOptions.map((option) => (
+                    <option key={option.id} value={option.id}>{option.name}</option>
+                  ))}
+                </select>
+                {modelsError && <p className="mt-1 text-xs text-warning">{modelsError}</p>}
+              </div>
+            </>}
             <div>
               <label htmlFor="pollInterval" className="text-sm text-muted-foreground block mb-1">Poll Interval (ms)</label>
               <input
@@ -344,8 +362,12 @@ function BrainConfigSection({
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-x-6 gap-y-4 text-sm">
           <div>
             <dt className="text-xs text-muted-foreground">Model</dt>
-            <dd className="mt-1 break-all">{model}</dd>
-            <dd className="mt-0.5 text-xs text-muted-foreground">{provider === 'openai' ? 'OpenAI' : provider}</dd>
+            <dd className="mt-1 break-all">{modelProvider === 'codex-cli' ? config.codexModel || 'Codex CLI default' : model}</dd>
+            {modelProvider === 'api' && <dd className="mt-0.5 text-xs text-muted-foreground">{provider === 'openai' ? 'OpenAI' : provider}</dd>}
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Brain model provider</dt>
+            <dd className="mt-1">{modelProvider === 'codex-cli' ? 'Local Codex CLI (ChatGPT subscription)' : 'Brain API key (metered)'}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Poll interval</dt>

@@ -3,6 +3,10 @@
  * 
  * API for querying arm discoveries
  */
+import { BUILD_COMMIT, VERSION } from "../../version";
+import { isUpstreamProblem } from "../../shared/upstream-problems";
+import { reportUpstream } from "../../brain/upstream-issues";
+import { z } from "zod";
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { HttpError } from "../middleware";
@@ -71,6 +75,8 @@ export function createDiscoveriesRoutes() {
       armId: string;
       armName?: string;
       kind: string;
+      upstreamProblem?: unknown;
+      observedCommit?: unknown;
       title: string;
       details: string;
       filePath?: string | null;
@@ -85,6 +91,11 @@ export function createDiscoveriesRoutes() {
       throw HttpError.badRequest("armId, kind, title, and details are required");
     }
 
+    if (body.upstreamProblem !== undefined && !isUpstreamProblem(body.upstreamProblem)) {
+      throw HttpError.badRequest("Unknown upstream problem code");
+    }
+    const metadata = body.upstreamProblem ? { upstreamProblem: body.upstreamProblem, observedVersion: VERSION,
+      observedCommit: body.observedCommit === BUILD_COMMIT ? BUILD_COMMIT : null } : {};
     const now = new Date().toISOString();
     const id = body.id || `disc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -92,8 +103,8 @@ export function createDiscoveriesRoutes() {
       db.run(
         `
         INSERT INTO discoveries (
-          id, arm_id, arm_name, kind, title, details, file_path, line_number, severity, status, task_id, phase, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          id, arm_id, arm_name, kind, title, details, file_path, line_number, severity, status, task_id, phase, created_at, updated_at, metadata
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
         [
           id,
@@ -110,6 +121,7 @@ export function createDiscoveriesRoutes() {
           body.phase || null,
           now,
           now,
+          JSON.stringify(metadata),
         ],
       );
 
@@ -129,7 +141,7 @@ export function createDiscoveriesRoutes() {
           phase: body.phase || null,
           createdAt: now,
           updatedAt: now,
-          metadata: {},
+          metadata,
         },
       }, 201);
     } catch {
@@ -240,6 +252,29 @@ export function createDiscoveriesRoutes() {
     }
   });
   
+  // Keep older Brains' routing requests local even if a server used to enable automatic filing.
+  async function stageReport(db: Database, id: string) {
+    const result = await reportUpstream(db, id, { mode: "stage" });
+    if (result.state !== "linked") {
+      db.run(`UPDATE discoveries SET metadata=json_set(metadata, '$.upstreamReport', json(?))
+        WHERE id=? AND json_extract(metadata, '$.upstreamIssue') IS NULL`, [JSON.stringify(result), id]);
+    }
+    return result;
+  }
+  app.post("/:id/stage-upstream-report", async c => c.json(await stageReport(c.var.db, c.req.param("id"))));
+  app.post("/:id/report-upstream", async c => c.json(await stageReport(c.var.db, c.req.param("id"))));
+
+  app.post("/:id/upstream-report", async c => {
+    const input = z.discriminatedUnion("mode", [
+      z.object({ mode: z.enum(["prepare", "claim"]) }),
+      z.object({ mode: z.literal("confirm"), number: z.number().int().positive() }),
+    ]).safeParse(await c.req.json().catch(() => null));
+    if (!input.success) throw HttpError.badRequest("Expected a report mode and an issue number for confirmation");
+    return c.json(await reportUpstream(c.var.db, c.req.param("id"), {
+      ...input.data, draftDirectory: process.env.COLEO_UPSTREAM_DRAFT_DIR,
+    }));
+  });
+
   // Update discovery status
   app.patch("/:id", async (c) => {
     const db = c.var.db;

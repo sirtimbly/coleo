@@ -7,7 +7,8 @@
  */
 
 import type { Discovery, Task } from "../types";
-import { resolveBrainModelConfig } from "./model-config";
+import { canUseBrainModel, resolveBrainModelConfigSource } from "./model-config";
+import { requestBrainCompletion } from "./model-completion";
 import type { BrainModelConfig } from "./model-config";
 
 export interface DiscoverySummary {
@@ -37,17 +38,12 @@ export interface SummarizeDiscoveriesOptions {
  * Analyzes all discoveries and produces a task-relevant summary
  */
 export class DiscoverySummarizer {
-	private apiKey: string;
-	private model: string;
-	private baseUrl: string;
+	private readonly config?: BrainModelConfig;
 	private logger: (message: string) => void;
 
 	constructor(logger?: (message: string) => void, modelConfig?: BrainModelConfig) {
 		this.logger = logger || (() => {});
-		const config = modelConfig || resolveBrainModelConfig();
-		this.apiKey = config.apiKey;
-		this.model = config.model;
-		this.baseUrl = config.baseUrl;
+		this.config = modelConfig;
 	}
 
 	/**
@@ -64,7 +60,8 @@ export class DiscoverySummarizer {
 		}
 
 		// If no API key, use fallback summarization
-		if (!this.apiKey) {
+		const config = await resolveBrainModelConfigSource(this.config);
+		if (!canUseBrainModel(config)) {
 			this.logger("[discovery-summarizer] No API key, using fallback");
 			return this.fallbackSummarize(options);
 		}
@@ -73,22 +70,10 @@ export class DiscoverySummarizer {
 		const userMessage = this.buildUserMessage(options);
 
 		try {
-			const response = await fetch(`${this.baseUrl}/chat/completions`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${this.apiKey}`,
-				},
-				body: JSON.stringify({
-					model: this.model,
-					messages: [
-						{ role: "system", content: systemPrompt },
-						{ role: "user", content: userMessage },
-					],
-					// temperature: 0.2,
-					max_completion_tokens:
-						userMessage.length + (options.maxTokens || 3000),
-				}),
+			const response = await requestBrainCompletion(config, {
+				system: systemPrompt,
+				user: userMessage,
+				maxCompletionTokens: userMessage.length + (options.maxTokens || 3000),
 			});
 
 			if (!response.ok) {

@@ -21,7 +21,7 @@ it("rejects an unavailable model before starting or registering an Arm", async (
     expect(response.success).toBe(false);
     expect(response.errorCode).toBe("MODEL_CHECK_FAILED");
     expect(response.error).toContain("unsupported model");
-    expect(check).toHaveBeenCalledWith("opencode-api", "openai", "unavailable-model");
+    expect(check).toHaveBeenCalledWith("opencode-api", "openai", "unavailable-model", expect.any(String));
     expect(spawn).not.toHaveBeenCalled();
     expect(internals.managedArms.size).toBe(0);
     // A failed validation releases the reservation so changing the model can retry.

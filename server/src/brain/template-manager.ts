@@ -32,7 +32,7 @@ export function getPackageTemplatesDir(): string {
 }
 
 export class BrainTemplateManager {
-  private coleoDir: string;
+  readonly coleoDir: string;
   private logger: (message: string) => void;
 
   constructor(coleoDir: string, logger: (message: string) => void) {

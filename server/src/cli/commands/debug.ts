@@ -1,3 +1,5 @@
+import { canUseBrainModel, resolveBrainModelConfig } from "../../brain/model-config";
+import { loadConfig } from "../../config";
 import { Command } from "commander";
 import { join } from "path";
 import { getColeoDir } from "../context";
@@ -25,11 +27,10 @@ export function registerDebugCommands(program: Command): void {
         console.log("=".repeat(60));
         console.log();
 
-        if (!process.env.OPENAI_API_KEY) {
-          console.log("WARNING: OPENAI_API_KEY not set. Using fallback parsing.\n");
-        } else {
-          console.log(`Using model: ${process.env.OPENAI_MODEL || "gpt-4o-mini"}\n`);
-        }
+        const config = resolveBrainModelConfig((await loadConfig(coleoDir)).brain);
+        console.log(canUseBrainModel(config)
+          ? `Using model: ${config.model || "Codex CLI default"}\n`
+          : "No Brain model configured. Using fallback processing.\n");
 
         let availableArms: Array<{ name: string; domain: string; status: string }> = [];
         let pendingTasks = 0;
@@ -107,7 +108,7 @@ export function registerDebugCommands(program: Command): void {
           if (options.verbose) {
             console.log(`[DEBUG] ${msg}`);
           }
-        }, systemPrompt);
+        }, systemPrompt, config);
 
         console.log("=".repeat(60));
         console.log("PROCESSING...");
@@ -208,9 +209,10 @@ export function registerDebugCommands(program: Command): void {
         console.log("=".repeat(60));
         console.log();
 
-        if (!process.env.OPENAI_API_KEY) {
-          console.log("WARNING: OPENAI_API_KEY not set. Using fallback parsing.\n");
-        }
+        const config = resolveBrainModelConfig((await loadConfig(coleoDir)).brain);
+        console.log(canUseBrainModel(config)
+          ? `Using model: ${config.model || "Codex CLI default"}\n`
+          : "No Brain model configured. Using fallback processing.\n");
 
         const templateManager = new BrainTemplateManager(coleoDir, (msg) => {
           if (options.verbose) {
@@ -222,7 +224,7 @@ export function registerDebugCommands(program: Command): void {
           if (options.verbose) {
             console.log(`[DEBUG] ${msg}`);
           }
-        }, "");
+        }, "", config);
 
         const mockContext = {
           availableArms: [

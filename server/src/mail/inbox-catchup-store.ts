@@ -53,8 +53,8 @@ async function rollback(stored: StoredJob): Promise<void> {
 }
 
 /** Filesystem lock spans analysis/apply and other API processes sharing this runtime. */
-export async function lockCatchup(root: string, id: string): Promise<() => Promise<void>> {
-  const directory = catchupDirectory(root);
+export async function lockCatchup(root: string, id: string, purpose: "mail" | "index" = "mail"): Promise<() => Promise<void>> {
+  const directory = purpose === "mail" ? catchupDirectory(root) : join(root, "inbox-action-threads");
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const path = join(directory, "active.lock");
   const acquire = () => open(path, "wx", 0o600);
@@ -74,7 +74,7 @@ export async function lockCatchup(root: string, id: string): Promise<() => Promi
       try { process.kill(owner.pid, 0); } catch (failure) { alive = (failure as NodeJS.ErrnoException).code !== "ESRCH"; }
       if (alive) throw new Error(`Catch-up ${owner.id} is already running. Wait for it to finish.`);
       let interrupted: StoredJob | undefined;
-      try { interrupted = await readCatchup(root, owner.id); }
+      try { if (purpose === "mail") interrupted = await readCatchup(root, owner.id); }
       catch (failure) {
         // No persisted intent means there cannot have been mailbox moves.
         if ((failure as NodeJS.ErrnoException).code !== "ENOENT") throw failure;
@@ -101,7 +101,7 @@ export async function lockCatchup(root: string, id: string): Promise<() => Promi
   await lock.writeFile(JSON.stringify({ pid: process.pid, id }));
   const recoveryPath = join(directory, "recovery.json");
   try {
-    if (await exists(recoveryPath)) {
+    if (purpose === "mail" && await exists(recoveryPath)) {
       const recovery = JSON.parse(await readFile(recoveryPath, "utf8")) as { id: string };
       const stored = await readCatchup(root, recovery.id);
       await rollback(stored);
@@ -126,7 +126,7 @@ export async function recoverInterruptedCatchup(root: string, job: CatchupJob): 
   } catch { return job; } // Keep a recovery-required job visible; never report false success.
 }
 
-export async function snapshotCatchup(root: string): Promise<CatchupSnapshot[]> {
+export async function snapshotCatchup(root: string, options: { continuous?: boolean } = {}): Promise<CatchupSnapshot[]> {
   const inbox = new Maildir(join(root, "mail", "inbox"));
   const sent = new Maildir(join(root, "mail", "sent"));
   const [fresh, read, sentNew, sentRead, archived] = await Promise.all([
@@ -134,9 +134,10 @@ export async function snapshotCatchup(root: string): Promise<CatchupSnapshot[]> 
     sent.list("new", { strict: true }), sent.list("cur", { strict: true }),
     inbox.list("archive", { strict: true }),
   ]);
-  const unread = [...fresh, ...read].filter(message => !message.flags.seen && !message.flags.trashed);
-  if (!unread.length) return [];
-  const oldest = unread.reduce((min, message) => Math.min(min, message.date.getTime()), Infinity);
+  const original = (message: MailMessage) => !message.flags.trashed && !message.headers["x-coleo-catchup-id"];
+  const unread = [...fresh, ...read].filter(message => !message.flags.seen && original(message));
+  if (!unread.length && !options.continuous) return [];
+  const oldest = options.continuous ? -Infinity : unread.reduce((min, message) => Math.min(min, message.date.getTime()), Infinity);
   const entries: Array<{ message: MailMessage; mailbox: "inbox" | "sent" | "archive"; unread: boolean }> = [
     ...[...fresh, ...read].filter(message => !message.flags.trashed && message.date.getTime() >= oldest)
       .map(message => ({ message, mailbox: "inbox" as const, unread: !message.flags.seen })),
@@ -146,10 +147,12 @@ export async function snapshotCatchup(root: string): Promise<CatchupSnapshot[]> 
       .map(message => ({ message, mailbox: "archive" as const, unread: false })),
   ];
   entries.sort((a, b) => a.message.date.getTime() - b.message.date.getTime() || a.message.id.localeCompare(b.message.id));
-  return entries.map(({ message, mailbox, unread }, index) => ({
-    id: `source-${index}`, from: message.from, subject: message.subject, body: message.body,
+  return entries.filter(({ message }) => original(message))
+    .map(({ message, mailbox, unread }, index) => ({
+    id: options.continuous ? `message-${hash(`${mailbox === "sent" ? "sent" : "received"}:${message.id}`)}` : `source-${index}`,
+    from: message.from, subject: message.subject, body: message.body,
     headers: Object.fromEntries(Object.entries(message.headers).filter(([key]) =>
-      /^(message-id|in-reply-to|references|x-coleo-(task|arm|bug|request|thread)-id)$/i.test(key))),
+      /^(message-id|in-reply-to|references|x-coleo-((task|arm|bug|request|thread)-id|type|priority|severity|requires-action))$/i.test(key))),
     timestamp: message.date.toISOString(), mailbox, unread, messageId: message.id,
     path: message.filePath!, hash: fingerprint(message),
   }));
@@ -164,7 +167,7 @@ export async function applyCatchup(root: string, stored: StoredJob): Promise<voi
   if (job.status !== "review" || !job.plan) throw new Error("This catch-up is not ready to apply.");
   const unread = sources.filter(source => source.unread);
   const { archiveSourceIds, retainedSources } = job.plan;
-  if (job.plan.applyPolicyVersion !== 2 || !Array.isArray(archiveSourceIds) || !Array.isArray(retainedSources)) {
+  if ((job.plan.applyPolicyVersion !== 2 && job.plan.applyPolicyVersion !== 3) || !Array.isArray(archiveSourceIds) || !Array.isArray(retainedSources)) {
     throw new Error("This older review lacks safe archive decisions. Start a fresh review; nothing was archived.");
   }
   const unreadIds = new Set(unread.map(source => source.id));
@@ -180,6 +183,10 @@ export async function applyCatchup(root: string, stored: StoredJob): Promise<voi
     !action.sourceIds.length || action.sourceIds.some(id => !sources.some(source => source.id === id))
     || !action.sourceIds.some(id => archiveIds.has(id) || retainedIds.has(id)))) {
     throw new Error("Catch-up source coverage is invalid; nothing was archived.");
+  }
+  const deliverSummaries = job.plan.applyPolicyVersion === 2;
+  if (!deliverSummaries && job.plan.actions.some(action => !action.sourceIds.some(id => retainedIds.has(id)))) {
+    throw new Error("An open decision must keep an original in the inbox.");
   }
   const originals = unread.filter(source => archiveIds.has(source.id));
   // A person reading/archiving/editing a source invalidates the entire plan.
@@ -201,11 +208,11 @@ export async function applyCatchup(root: string, stored: StoredJob): Promise<voi
   if (new Set(stored.moves.map(move => move.to)).size !== stored.moves.length) {
     throw new Error("Duplicate inbox storage identities; no messages were archived.");
   }
-  job.status = "applying"; job.detail = "Archiving originals and delivering focused action items";
+  job.status = "applying"; job.detail = "Applying reviewed archive decisions";
   await writeCatchup(root, stored);
   try {
     for (const move of stored.moves) await rename(move.from, move.to);
-    const threads = await loadMailThreadMailboxProjections(root);
+    const threads = deliverSummaries ? await loadMailThreadMailboxProjections(root) : [];
     const sourceLink = (source: CatchupSnapshot): string => {
       const mailbox = archiveIds.has(source.id) ? "archive" : source.mailbox;
       const thread = threads.find(candidate => candidate.mailbox === mailbox && candidate.hierarchy.nodes.some(node =>
@@ -213,7 +220,7 @@ export async function applyCatchup(root: string, stored: StoredJob): Promise<voi
       if (!thread) throw new Error("Could not link an original message; consolidation was rolled back.");
       return `/messaging?facet=messages&mailbox=${mailbox}&thread=${encodeURIComponent(thread.id)}&message=${encodeURIComponent(source.messageId)}`;
     };
-    for (const action of job.plan.actions) {
+    for (const action of deliverSummaries ? job.plan.actions : []) {
       const evidence = action.sourceIds.map(id => sources.find(source => source.id === id)!);
       const reports = evidence.filter(source => source.unread).length;
       const archivedReports = evidence.filter(source => archiveIds.has(source.id)).length;

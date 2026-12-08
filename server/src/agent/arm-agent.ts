@@ -6,8 +6,6 @@
  */
 
 import { hostname } from 'os';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import { chmod, mkdir, rename, writeFile } from 'fs/promises';
 import { dirname, join, resolve } from 'path';
 import { VERSION, NATS_SCHEMA_VERSION } from '../version';
@@ -36,6 +34,8 @@ import {
   type ArmEventCallback,
 } from '../harness';
 import { truncateLargeFields } from '../harness/event-stream';
+import { startModelCheckServer } from '../harness/opencode-v2-server';
+import { readSpawnCatalog } from '../harness/opencode-spawn-catalog';
 import { credentialMethod, getOpenCodeAuthFilePath, readOpenCodeAuth } from '../harness/opencode-auth';
 import { verifySpawnModel } from '../harness/model-preflight';
 import { ModelCheckError } from '../harness/model-check-error';
@@ -45,7 +45,6 @@ import { executeWorkspaceOperation, LocalWorkspaceAccess } from '../workspace';
 import { getOpenRouterPricingCatalog, resolveOpenRouterPricing } from '../lib/openrouter-pricing';
 import { forgetOwnedArm, loadOwnedArms, recordOwnedArm } from './arm-recovery';
 
-const execFileAsync = promisify(execFile);
 const MAX_DISTRIBUTED_MESSAGES = 200;
 const MAX_DISTRIBUTED_TODOS = 200;
 const DISTRIBUTED_OBSERVABILITY_TIMEOUT_MS = 7000;
@@ -76,24 +75,16 @@ function humanizeIdentifier(value: string): string {
     .join(' ');
 }
 
-async function listOpenCodeProviders(): Promise<OpenCodeProvidersResponse> {
-  const [{ stdout }, auth, openRouterCatalog] = await Promise.all([
-    execFileAsync('opencode', ['models'], { env: process.env, maxBuffer: 1024 * 1024 * 8 }),
-    readOpenCodeAuth(),
-    getOpenRouterPricingCatalog(),
-  ]);
+async function listOpenCodeProviders(directory: string): Promise<OpenCodeProvidersResponse> {
+  const server = await startModelCheckServer(directory);
+  const catalog = await readSpawnCatalog(server.client, directory, AbortSignal.timeout(10_000))
+    .finally(() => server.close());
+  const [auth, openRouterCatalog] = await Promise.all([readOpenCodeAuth(), getOpenRouterPricingCatalog()]);
   const providerModels = new Map<string, Set<string>>();
-
-  for (const rawLine of stdout.split(/\r?\n/g)) {
-    const line = rawLine.replace(/\u001b\[[0-9;]*m/g, '').trim();
-    const separatorIndex = line.indexOf('/');
-    if (separatorIndex <= 0) continue;
-    const providerId = line.slice(0, separatorIndex).trim();
-    const modelId = line.slice(separatorIndex + 1).trim();
-    if (!providerId || !modelId) continue;
-    const models = providerModels.get(providerId) || new Set<string>();
-    models.add(modelId);
-    providerModels.set(providerId, models);
+  for (const entry of catalog) {
+    const models = providerModels.get(entry.providerID) ?? new Set<string>();
+    if (entry.enabled) models.add(entry.id);
+    providerModels.set(entry.providerID, models);
   }
 
   const providers: OpenCodeProviderInfo[] = [...providerModels.entries()]
@@ -344,14 +335,14 @@ export class ArmAgent {
           return {
             requestId: command.requestId,
             success: true,
-            data: await listOpenCodeProviders(),
+            data: await listOpenCodeProviders(this.workspaceRoot),
           };
         case 'set_opencode_api_key':
           await setOpenCodeApiKey(command.providerId, command.apiKey);
           return {
             requestId: command.requestId,
             success: true,
-            data: await listOpenCodeProviders(),
+            data: await listOpenCodeProviders(this.workspaceRoot),
           };
         default:
           return {
@@ -433,7 +424,7 @@ export class ArmAgent {
       model,
     };
 
-    await verifySpawnModel(harness, provider, model);
+    await verifySpawnModel(harness, provider, model, spawnConfig.workdir);
     const session = await harnessInstance.spawn(spawnConfig);
 
     // Extract port and sessionId from session if available (for API harness)

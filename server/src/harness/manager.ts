@@ -194,7 +194,7 @@ export class HarnessManager {
 
     // Spawn the session
     console.log(`[harness-manager] Spawning ${armId} via ${agent} harness...`);
-    await verifySpawnModel(agent, options.provider, options.model);
+    await verifySpawnModel(agent, options.provider, options.model, spawnConfig.workdir);
     const session = await harness.spawn(spawnConfig);
 
     // Set up logging

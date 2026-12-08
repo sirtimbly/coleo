@@ -1,3 +1,5 @@
+import { isUpstreamProblem } from "../shared/upstream-problems";
+import { BUILD_COMMIT } from "../version";
 import { subjectToken } from "../nats/subject-token";
 import { builtinEnabled, type BuiltinResponsibility } from "./responsibilities";
 import { acquirePlanEvaluation } from "../project-setup/evaluation-lock";
@@ -27,7 +29,7 @@ import { parseInbox, clearInbox, deduplicateItems } from "./inbox-parser";
 import { DocUpdateTracker } from "./doc-tracker";
 import { loadConfig, updateConfig } from "../config";
 import { resolveApiKey, resolveApiUrl } from "../network-config";
-import { resolveBrainModelConfig } from "./model-config";
+import { resolveBrainModelConfig, resolveBrainTransport } from "./model-config";
 import {
 	ArmStateMachine,
 	type ArmState,
@@ -42,6 +44,7 @@ import { BrainTemplateManager } from "./template-manager";
 import { MailProcessor } from "./mail-processor";
 import { createSwarmRunner, type SwarmRunner } from "./swarm/runner";
 import {
+	BRAIN_API_CREDIT_MESSAGE,
 	getBrainModelAccessIssue,
 	serializeBrainModelAccessIssue,
 	type BrainModelAccessIssue,
@@ -185,6 +188,9 @@ function isRetryablePlanningFailure(detail: string): boolean {
 function planningFailureNextStep(detail: string): string {
 	if (isPlanWriteConflict(detail)) {
 		return "The plan changed during evaluation. Coleo will retry automatically using the latest file; no manual plan correction is needed.";
+	}
+	if (detail.startsWith("Plan formatter could not use Codex CLI")) {
+		return "Check the Codex installation, ChatGPT login, and usage allowance for the account running Coleo. Coleo will retry the unchanged plan automatically.";
 	}
 	if (detail.startsWith("Plan formatter timed out")) {
 		return "The model did not finish evaluating the plan before the request deadline. Coleo will retry automatically; if this repeats, select a faster Brain model. The plan documents and templates do not need to change for a timeout.";
@@ -1415,6 +1421,16 @@ export class Brain {
 				(threadId.startsWith("task-") ? threadId : undefined);
 			if (taskReplyId) {
 				const repliedTask = await this.getTaskFromApi(taskReplyId);
+				const expectedReview = this.getMailHeader(message, "x-coleo-review-version");
+				if (expectedReview) {
+					const review = repliedTask?.metadata?.humanReview as { status?: string; requestedAt?: string } | undefined;
+					if (!repliedTask) continue; // Keep the queued response for a later API read.
+					if (repliedTask.status !== "completing" || review?.status !== "pending" ||
+						(review.requestedAt ? review.requestedAt !== expectedReview : repliedTask.updatedAt?.getTime() !== Date.parse(expectedReview))) {
+						await mailbox.markSeen(message.id);
+						continue;
+					}
+				}
 				if (repliedTask) {
 					const approvalMatch = messageBody.trim().match(/^(APPROVE|REJECT)\b(?:\s*\[([^\]]+)\])?/i);
 					const humanReview = repliedTask.metadata?.humanReview;
@@ -1423,11 +1439,13 @@ export class Brain {
 						&& (humanReview as { status?: string }).status === "pending";
 					const explicitTaskId = approvalMatch?.[2]?.trim();
 					if (approvalMatch && hasPendingReview && (!explicitTaskId || explicitTaskId === taskReplyId)) {
-						await this.handleApprovalResponse(
+						const outcome = await this.handleApprovalResponse(
 							taskReplyId,
 							approvalMatch[1]?.toUpperCase() === "APPROVE",
 							messageBody,
+							expectedReview,
 						);
+						if (outcome === "retry") continue;
 						await mailbox.markSeen(message.id);
 						continue;
 					}
@@ -1533,15 +1551,16 @@ export class Brain {
 					break;
 
 				case "approval_response": {
-					await this.handleApprovalResponse(
+					const outcome = await this.handleApprovalResponse(
 						intent.originalId || "",
 						intent.approved || false,
 						intent.comment || message.body,
 					);
-					// Send confirmation reply
+					if (outcome === "retry") continue;
 					await this.sendToHuman({
 						subject: `Re: ${message.subject}`,
-						body: `I've received your ${intent.approved ? "approval" : "rejection"}${intent.comment ? " with comment" : ""}.\n\nThe appropriate arm has been notified and will proceed accordingly.`,
+						body: outcome === "recorded" ? `Your decision was recorded for ${intent.originalId}.` :
+							"I could not match this response to a pending task approval. Open the current request in the decision inbox.",
 						headers: this.buildMailReplyHeaders(message, "approval-response"),
 					});
 					break;
@@ -2891,6 +2910,7 @@ export class Brain {
 			blockedReviewArmId?: string | null;
 			blockedReviewStartedAt?: string | null;
 		},
+		expectedReview?: string,
 	): Promise<Task | null> {
 		const response = await this.apiRequest<{
 			task: {
@@ -2926,6 +2946,7 @@ export class Brain {
 		}>(`/api/tasks/${encodeURIComponent(taskId)}`, {
 			method: "PATCH",
 			body: JSON.stringify(patch),
+			...(expectedReview ? { headers: { "X-Coleo-Expected-Review": expectedReview } } : {}),
 		});
 
 		if (!response?.task) {
@@ -4381,13 +4402,15 @@ ${originalTask.id}`;
 	): Promise<void> {
 		const discoveryId = `disc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 		const now = new Date().toISOString();
-		await this.apiRequest("/api/discoveries", {
+		const stored = await this.apiRequest<{ discovery: { metadata?: Record<string, unknown> } }>("/api/discoveries", {
 			method: "POST",
 			body: JSON.stringify({
 				id: discoveryId,
 				armId,
 				armName: armId,
 				kind: discovery.kind,
+				upstreamProblem: discovery.upstreamProblem,
+				observedCommit: discovery.observedCommit === BUILD_COMMIT ? BUILD_COMMIT : null,
 				title: discovery.title,
 				details: discovery.details,
 				filePath: discovery.file || null,
@@ -4398,11 +4421,13 @@ ${originalTask.id}`;
 				phase: discovery.phase || null,
 			}),
 		});
+		if (discovery.upstreamProblem && stored?.discovery?.metadata?.upstreamProblem !== discovery.upstreamProblem) {
+			throw new Error("API did not persist the Coleo upstream classification");
+		}
 		this.log(`Stored discovery: ${discovery.title} (${discovery.kind})`);
-		this.rememberProcessedSignal(this.processedDiscoveryIds, discoveryId);
-
 		await this.applyDiscoveryActions({
 			id: discoveryId,
+			metadata: stored?.discovery?.metadata,
 			armId,
 			armName: armId,
 			kind: discovery.kind,
@@ -4417,6 +4442,7 @@ ${originalTask.id}`;
 			createdAt: now,
 			updatedAt: now,
 		});
+		this.rememberProcessedSignal(this.processedDiscoveryIds, discoveryId);
 	}
 
 	private async processPersistedDiscovery(discovery: {
@@ -4434,6 +4460,7 @@ ${originalTask.id}`;
 		phase?: string | null;
 		createdAt: string;
 		updatedAt: string;
+		metadata?: Record<string, unknown>;
 	}): Promise<void> {
 		await this.applyDiscoveryActions(discovery);
 		this.rememberProcessedSignal(this.processedDiscoveryIds, discovery.id);
@@ -4454,6 +4481,7 @@ ${originalTask.id}`;
 		phase?: string | null;
 		createdAt: string;
 		updatedAt: string;
+		metadata?: Record<string, unknown>;
 	}): Promise<void> {
 		const severity = discovery.severity || "info";
 		const fileInfo = discovery.filePath
@@ -4490,6 +4518,15 @@ ${originalTask.id}`;
 					.join("\n\n");
 				await this.sendPromptToArm(task.assignedTo, followupPrompt);
 			}
+		}
+
+		if (isUpstreamProblem(discovery.metadata?.upstreamProblem)) {
+			const result = await this.apiRequest<{ detail: string }>(
+				`/api/discoveries/${encodeURIComponent(discovery.id)}/stage-upstream-report`, { method: "POST" }, 65_000);
+			if (!result) throw new Error("Could not route Coleo runtime discovery");
+			this.log(`Upstream discovery ${discovery.id}: ${result.detail}`);
+			await this.recordDiscoveryHandlingComment(discovery.id, { status: "acknowledged", comment: result.detail });
+			return;
 		}
 
 		if (severity === "error" || severity === "warning") {
@@ -4755,21 +4792,22 @@ ${originalTask.id}`;
 		originalId: string,
 		approved: boolean,
 		comment: string,
-	): Promise<void> {
+		expectedReview?: string,
+	): Promise<"recorded" | "obsolete" | "retry"> {
 		this.log(
 			`Approval response for ${originalId}: ${approved ? "approved" : "rejected"}`,
 		);
 		const task = await this.getTaskFromApi(originalId);
 		if (!task) {
 			this.log(`Approval response references unknown task ${originalId}`);
-			return;
+			return expectedReview ? "retry" : "obsolete";
 		}
 		const review = task.metadata?.humanReview;
 		if (!review || typeof review !== "object" || (review as { status?: string }).status !== "pending") {
 			this.log(`Ignoring approval response for task ${originalId} without a pending human review`);
-			return;
+			return "obsolete";
 		}
-		await this.patchTaskViaApi(task.id, {
+		const updated = await this.patchTaskViaApi(task.id, {
 			status: approved ? undefined : "pending",
 			assignedTo: approved ? undefined : null,
 			metadata: {
@@ -4781,7 +4819,8 @@ ${originalTask.id}`;
 					comment,
 				},
 			},
-		});
+		}, expectedReview);
+		if (!updated) return "retry";
 		await this.appendTaskComment(task.id, approved ? `Human approval granted.\n\n${comment}` : `Human approval rejected.\n\n${comment}`, {
 			authorType: "brain",
 		});
@@ -4789,6 +4828,7 @@ ${originalTask.id}`;
 			await this.finalizeTaskCompletion(task.id, comment, task.artifacts || []);
 		}
 		this.logActivity("brain", approved ? "task_human_review_approved" : "task_human_review_rejected", task.id, { comment });
+		return "recorded";
 	}
 
 	/**
@@ -9344,8 +9384,13 @@ ${conflictList}
 				return hash.digest("hex");
 			};
 			currentPlanHash = planStateHash(canonicalPlan.contentHash);
+			// Older planning blocks store the provider's error text alongside the plan hash.
+			// Once the project uses Codex, an API-credit block cannot describe this run.
+			const obsoleteCreditBlock = async (detail: string): Promise<boolean> =>
+				detail.startsWith(BRAIN_API_CREDIT_MESSAGE)
+				&& resolveBrainTransport((await loadConfig(this.options.coleoDir)).brain) === "codex-cli";
 			const previousPlanningError = this.planningErrorsByPlanHash.get(currentPlanHash);
-			if (previousPlanningError) {
+			if (previousPlanningError && !await obsoleteCreditBlock(previousPlanningError)) {
 				throw new Error(previousPlanningError);
 			}
 			const durablePlanningBlock = (await this.listAllTasksFromApi({
@@ -9358,7 +9403,7 @@ ${conflictList}
 			);
 			if (durablePlanningBlock) {
 				const durableDetail = planningFailureDetailFromBlockedReason(durablePlanningBlock.blockedReason);
-				if (!durableDetail || !isRetryablePlanningFailure(durableDetail)) {
+				if (!durableDetail || (!isRetryablePlanningFailure(durableDetail) && !await obsoleteCreditBlock(durableDetail))) {
 					throw new Error(durableDetail || "The project plan is still in the planning-failure state");
 				}
 			}

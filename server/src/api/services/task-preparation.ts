@@ -6,7 +6,8 @@
  */
 import type { Database } from "bun:sqlite";
 import { loadConfig } from "../../config";
-import { resolveBrainModelConfig } from "../../brain/model-config";
+import { canUseBrainModel, resolveBrainModelConfig } from "../../brain/model-config";
+import { requestBrainCompletion } from "../../brain/model-completion";
 import { getTaskComments } from "../../db/state";
 import type { TaskComment } from "../../types";
 
@@ -181,38 +182,22 @@ export async function prepareTaskFromDiscussion(
 ): Promise<PreparedTaskDefinition> {
 	const comments = getTaskComments(db, task.id, { limit: 200 });
 	const config = resolveBrainModelConfig((await loadConfig()).brain);
-	const apiKey = config.apiKey.trim();
 
-	if (!apiKey) {
+	if (!canUseBrainModel(config)) {
 		return fallbackFromTask(task);
 	}
 
-	const fetchFn = options.fetchFn || fetch;
-	const baseUrl = config.baseUrl.replace(/\/$/, "");
 	const prompt = buildPreparationPrompt(task, comments, options.guidance);
 	const completionTokenBudget = Math.min(
 		32_000,
 		Math.max(4_000, Math.ceil(prompt.length / 3) + 2_000),
 	);
 
-	const response = await fetchFn(`${baseUrl}/chat/completions`, {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			Authorization: `Bearer ${apiKey}`,
-		},
-		body: JSON.stringify({
-			model: config.model,
-			messages: [
-				{
-					role: "system",
-					content: "You prepare software-engineering tasks from discussions. Output valid JSON only.",
-				},
-				{ role: "user", content: prompt },
-			],
-			max_completion_tokens: completionTokenBudget,
-		}),
-	});
+	const response = await requestBrainCompletion(config, {
+		system: "You prepare software-engineering tasks from discussions. Output valid JSON only.",
+		user: prompt,
+		maxCompletionTokens: completionTokenBudget,
+	}, { fetchFn: options.fetchFn });
 
 	if (!response.ok) {
 		const text = await response.text().catch(() => "");

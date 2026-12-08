@@ -40,6 +40,8 @@ import type { MessagingQuery, MessagingMailbox } from '../../../../server/src/wo
 import type { MailThreadDetail } from '../../../../server/src/workbench/mail-thread-detail';
 import type { ResolvedNamedResourceView } from '../../../../server/src/workbench/named-resource-views';
 
+import type { UpstreamReport } from "../../../../server/src/shared/upstream-problems";
+
 const API_BASE = '/api';
 
 export type JsonPrimitive = string | number | boolean | null;
@@ -123,6 +125,8 @@ export interface OnboardingStatus {
 }
 
 export type BrainConfigResponse = Omit<ColeoConfig['brain'], 'apiKey'> & {
+  providerOverride?: string;
+  codexModel?: string;
   apiKeyConfigured: boolean;
 };
 
@@ -525,6 +529,30 @@ class ApiClient {
   async getInboxCatchup() {
     return this.request<{ job: import('../../../../server/src/workbench/inbox-catchup').CatchupJob | null }>('/workbench/inbox/catch-up');
   }
+  async getInboxBlockers() {
+    return this.request<{ blockers: import('../../../../server/src/workbench/inbox-action-threads').InboxBlocker[] }>('/workbench/inbox/blockers');
+  }
+  async resolveInboxBlocker(id: string, version: string, decision: string) {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, { method: 'PATCH',
+      headers: { 'X-Coleo-Expected-Version': version }, body: JSON.stringify({ status: 'pending', assignedTo: null, blockerDecision: decision }) });
+  }
+  async getInboxActionThreads() {
+    return this.request<import('../../../../server/src/workbench/inbox-action-threads').InboxActionThreads>('/workbench/inbox/action-threads/snapshot');
+  }
+  async analyzeInboxActionThreads() {
+    return this.request<{ accepted: boolean }>('/workbench/inbox/action-threads/analyze', { method: 'POST' });
+  }
+  async getInboxActionSource(id: string) {
+    return this.request<{ source: { id: string; subject: string; from: string; body: string; timestamp: string; mailbox: string; messageId: string; threadId?: string } }>(
+      `/workbench/inbox/action-threads/sources/${encodeURIComponent(id)}`);
+  }
+  async getInboxCatchupSettings() {
+    return this.request<{ settings: { inputBytes: number; batchMessages: number } }>('/workbench/inbox/catch-up/settings');
+  }
+  async updateInboxCatchupSettings(settings: { inputBytes: number; batchMessages: number }) {
+    return this.request<{ settings: { inputBytes: number; batchMessages: number } }>('/workbench/inbox/catch-up/settings',
+      { method: 'PUT', body: JSON.stringify(settings) });
+  }
   async startInboxCatchup() {
     return this.request<{ job: import('../../../../server/src/workbench/inbox-catchup').CatchupJob }>('/workbench/inbox/catch-up', { method: 'POST', body: '{}' });
   }
@@ -769,6 +797,7 @@ class ApiClient {
   }
 
   async sendBrainMessage(data: {
+    taskReview?: { id: string; version: string };
     message: string;
     priority?: 'critical' | 'high' | 'normal' | 'low';
     domain?: string;
@@ -1036,6 +1065,12 @@ class ApiClient {
       discoveries: Discovery[];
       pagination: { limit: number; offset: number; total: number };
     }>(`/discoveries${queryStr ? `?${queryStr}` : ''}`);
+  }
+
+  async prepareUpstreamReport(id: string): Promise<UpstreamReport> {
+    return this.request<UpstreamReport>(`/discoveries/${encodeURIComponent(id)}/upstream-report`, {
+      method: 'POST', body: JSON.stringify({ mode: 'prepare' }),
+    });
   }
 
   async getDiscovery(id: string) {
@@ -2281,6 +2316,7 @@ export interface Bug {
 }
 
 export interface Discovery {
+  metadata?: JsonObject;
   id: string;
   armId: string;
   armName: string;

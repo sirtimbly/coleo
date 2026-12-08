@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 import { catchupOverview, planCatalogueCatchup, reduceCatalogueThread } from "../inbox-catchup-catalogue";
+import { CATCHUP_DEFAULTS } from "../inbox-catchup-batching";
+import { reconcileCatchupThreads } from "../inbox-catchup-reconcile";
 import type { CatalogueDecision } from "../inbox-catchup-catalogue";
 import type { CatchupSource } from "../../workbench/inbox-catchup";
 import type { JevCatchupRequest } from "../inbox-catchup-questions";
+import type { CatchupFacts } from "../inbox-catchup-facts";
 
 const thread = { title: "Release task 42 file claim", kind: "stale_claim", taskIds: ["task-42"], bugIds: [], armIds: [], files: ["src/app.ts"],
   includes: "Task 42 on src/app.ts only", excludes: "Other tasks and files",
@@ -26,6 +29,23 @@ test("overview preserves every character rather than truncating large mailboxes"
   expect(overview.every(row => !row.truncated)).toBe(true);
 });
 
+test("raising discovery context and part limits reduces batches without dropping evidence", async () => {
+  const sources = Array.from({ length: 80 }, (_, index) => ({ ...source(`batch-${index}`), body: "x".repeat(4000) }));
+  const run = async (inputBytes: number, batchMessages: number) => {
+    const seen: string[] = [];
+    const result = await planCatalogueCatchup(sources, async (_task, input) => {
+      seen.push(...(input as { overview: Array<{ id: string }> }).overview.map(row => row.id));
+      return { threads: [] };
+    }, { inputBytes, batchMessages, query: async request => response(request, "unrelated", .99) });
+    expect(seen.sort()).toEqual(sources.map(source => source.id).sort());
+    expect(result.plan.archiveSourceIds).toEqual([]);
+    return result.metrics.discoveryBatches;
+  };
+  expect(await run(100000, 64)).toBeGreaterThan(2);
+  expect(await run(1000000, 64)).toBe(2);
+  expect(await run(1000000, 512)).toBe(1);
+});
+
 test("overview runs once; JEV sees full message; full originals reach final LLM", async () => {
   const calls: Array<{ task: string; input: unknown }> = [];
   const full = { ...source("a"), body: "Important original evidence. ".repeat(100) };
@@ -42,10 +62,10 @@ test("overview runs once; JEV sees full message; full originals reach final LLM"
 });
 
 test("one full message can close multiple proposed threads without final synthesis", async () => {
-  const result = await planCatalogueCatchup([source("a")], async () => ({ threads: [thread, { ...thread, title: "Second distinct request" }] }),
+  const result = await planCatalogueCatchup([source("a")], async task => task.startsWith("Reconcile") ? { matches: [] } : ({ threads: [thread, { ...thread, title: "Second distinct request" }] }),
     { query: async request => response(request, "resolved") });
   expect(result.plan.resolvedTopics).toBe(2);
-  expect(result.metrics.brainCalls).toBe(1);
+  expect(result.metrics.brainCalls).toBe(2);
   expect(result.plan.actions).toHaveLength(0);
 });
 
@@ -56,6 +76,25 @@ test("unmatched messages stay available for review", async () => {
   expect(result.plan.archiveSourceIds).toEqual([]);
   expect(result.metrics.unmatchedUnread).toBe(1);
   expect(result.metrics.uncoveredUnread).toBe(1);
+});
+
+test("unsupported claim proposals do not abort independent approvals or archive uncovered originals", async () => {
+  for (const ownerStatus of [null, "idle", "stopped", "deleted"]) {
+    const facts: CatchupFacts = { capturedAt: source("a").timestamp, tasks: [], bugs: [], arms: [], policy: "test", decisionRecords: [],
+      activeClaims: ownerStatus ? [{ arm_id: "owner", file_path: "src/app.ts", claim_type: "write",
+        claimed_at: source("a").timestamp, ownerStatus }] : [],
+      messages: { a: { taskIds: ["task-42"], bugIds: [], armIds: [], disposition: "evaluate", reason: "Independent approval pending",
+        claimReports: [{ file: "src/app.ts", reportedOwner: "owner", ownerStatus: ownerStatus ?? "deleted",
+          currentClaims: [], needsOperator: ownerStatus === "stopped" || ownerStatus === "deleted" }] } } };
+    const approval = { ...thread, kind: "decision", title: "Approve public name", files: [],
+      includes: "Public name approval", resolves: "Human approves name" };
+    const result = await planCatalogueCatchup([source("a")], async task => task.startsWith("Propose")
+      ? { threads: [thread, approval] } : { context: "Human intervention pending", action: "Review the request" },
+    { facts, query: async request => response(request, "open", .99) });
+    expect(result.plan.actions).toHaveLength(ownerStatus === "stopped" || ownerStatus === "deleted" ? 2 : 1);
+    expect(result.plan.archiveSourceIds).toEqual([]);
+    expect(result.plan.retainedSources?.map(source => source.sourceId)).toEqual(["a"]);
+  }
 });
 
 test("uncovered issue keeps a multi-topic original while its known action is summarized", async () => {
@@ -135,6 +174,71 @@ test("oversized synthesis packets batch all originals into evidence notes", asyn
   expect(result.plan.actions[0]!.action).toBe("Release the claim");
 });
 
+test("a bad action draft retries only that action and retains its originals if the retry fails", async () => {
+  for (const repaired of [false, true]) {
+    let attempts = 0;
+    let healthyDrafts = 0;
+    const sources = [source("a"), source("b")];
+    const result = await planCatalogueCatchup(sources, async (task, input) => {
+      if (task.startsWith("Reconcile")) return { matches: [] };
+      if (task.startsWith("Propose")) return { threads: [thread, { ...thread, title: "Other claim" }] };
+      if ((input as { thread: { id: string } }).thread.id === "thread-0") {
+        attempts++;
+        if (attempts === 2) expect(task).toContain("context (too_big)");
+        if (attempts === 1 || !repaired) return { action: "Release claim", context: "x".repeat(801) };
+      } else healthyDrafts++;
+      return { action: "Release claim", context: "Claim still held." };
+    }, { query: async request => {
+      const answer = response(request);
+      const otherId = (request.state.message as { id: string }).id === "a" ? "thread-1" : "thread-0";
+      answer.answers[otherId] = response(request, "unrelated").answers[otherId]!;
+      return answer;
+    } });
+    expect(attempts).toBe(2);
+    expect(healthyDrafts).toBe(1);
+    expect(result.plan.actions).toHaveLength(2);
+    expect(result.plan.actions[0]!.sourceIds).toEqual(["a"]);
+    expect(result.plan.archiveSourceIds).toEqual(repaired ? ["a", "b"] : ["b"]);
+    expect(result.plan.retainedSources?.map(source => source.sourceId)).toEqual(repaired ? [] : ["a"]);
+    if (!repaired) {
+      expect(result.plan.actions[0]!.context).toContain("context (too_big)");
+      expect(result.threadViews.find(view => view.id === "thread-0")?.review).toBe(true);
+    }
+  }
+});
+
+test("large action drafts share evidence slots, report progress, and keep malformed notes out of synthesis", async () => {
+  for (const invalid of [false, true]) {
+    let active = 0;
+    let peak = 0;
+    let finals = 0;
+    const progress: string[] = [];
+    const sources = Array.from({ length: 24 }, (_, index) => ({ ...source(`a-${index}`), body: "z".repeat(11000) }));
+    const result = await planCatalogueCatchup(sources, async (task, input) => {
+      if (task.startsWith("Reconcile")) return { matches: [] };
+      if (task.startsWith("Propose")) return { threads: [thread, { ...thread, title: "Other claim" }] };
+      if (task.startsWith("Extract evidence")) {
+        peak = Math.max(peak, ++active);
+        await Bun.sleep(1);
+        active--;
+        if (invalid && (input as { thread: { id: string } }).thread.id === "thread-0") return {};
+        return { evidence: "The claim is still held." };
+      }
+      finals++;
+      return { context: "Claim still held.", action: "Release claim." };
+    }, { concurrency: 3, query: async request => response(request), progress: async detail => { progress.push(detail); } });
+    expect(peak).toBe(3);
+    expect(finals).toBe(invalid ? 1 : 2);
+    expect(result.plan.actions).toHaveLength(2);
+    expect(progress.at(-1)).toMatch(/2 of 2 actions ready · [1-9]\d* evidence batches summarized/);
+    if (invalid) {
+      expect(result.plan.actions[0]!.context).toContain("evidence note failed validation");
+      expect(result.plan.archiveSourceIds).toEqual([]);
+      expect(result.plan.retainedSources).toHaveLength(sources.length);
+    }
+  }
+});
+
 test("1,000 messages are discovered in bounded batches with no mailbox cap", async () => {
   const sources = Array.from({ length: 1000 }, (_, index) => source(`s-${index}`));
   const seen: string[] = [];
@@ -171,6 +275,55 @@ test("cross-batch duplicate threads reconcile a later resolution without losing 
   expect(result.plan.closedTopics).toHaveLength(1);
   expect(result.plan.closedTopics![0]!.sourceIds).toEqual(["request", "answer"]);
   expect(result.plan.archiveSourceIds).toEqual(["request"]);
+});
+
+test("reconciliation constrains each side and skips invalid pairs while applying valid matches", async () => {
+  const pageSize = CATCHUP_DEFAULTS.threadPageSize;
+  const threads = Array.from({ length: pageSize + 2 }, (_, i) => ({ ...thread, id: `thread-${i}`, kind: "decision" as const }));
+  const origins = threads.map((_, i) => Math.floor(i / pageSize));
+  const valid = { leftId: threads[0]!.id, rightId: threads[pageSize]!.id };
+  const reversed = { leftId: threads[pageSize + 1]!.id, rightId: threads[1]!.id };
+  const unknown = { leftId: valid.leftId, rightId: "unknown" };
+  const canonical = await reconcileCatchupThreads(threads, origins, async (_task, input, schema) => {
+    const page = input as { left: typeof threads; right: typeof threads };
+    if (page.left[0]!.id === page.right[0]!.id) return { matches: [] };
+    expect(schema?.safeParse({ matches: [valid] }).success).toBe(true);
+    expect(schema?.safeParse({ matches: [reversed] }).success).toBe(false);
+    expect(schema?.safeParse({ matches: [unknown] }).success).toBe(false);
+    // Simulate a provider returning invalid IDs despite the request schema.
+    return { matches: [reversed, unknown, valid] };
+  }, async () => {});
+  for (const { id } of threads) expect(canonical.get(id)).toBe(id === valid.rightId ? valid.leftId : id);
+});
+
+test("parallel page comparisons respect the limit, skip incompatible pages, and preserve serial merge order", async () => {
+  const size = CATCHUP_DEFAULTS.threadPageSize;
+  const threads = Array.from({ length: 3 * size + 1 }, (_, i) => ({ ...thread, id: String(i),
+    kind: i === 3 * size ? "bug" as const : "decision" as const }));
+  const origins = threads.map((_, i) => Math.floor(i / size));
+  const progress: string[] = [];
+  const lastPairFinished = Promise.withResolvers<void>();
+  let active = 0;
+  let peak = 0;
+  const canonical = await reconcileCatchupThreads(threads, origins, async (_task, input) => {
+    const { left, right } = input as { left: typeof threads; right: typeof threads };
+    const first = left[0]!.id;
+    const second = right[0]!.id;
+    expect(second).not.toBe(String(3 * size));
+    peak = Math.max(peak, ++active);
+    // Both cross-page proposals reference the same right ID. Reverse their completion order.
+    if (first === "0" && second === String(2 * size)) await lastPairFinished.promise;
+    else await Promise.resolve();
+    active--;
+    return { matches: second === String(size) ? [] : [{ leftId: first, rightId: second }] };
+  }, async detail => {
+    progress.push(detail);
+    if (detail.endsWith("3 of 6")) lastPairFinished.resolve();
+  }, {}, 2);
+  expect(peak).toBe(2);
+  expect(progress).toEqual([0, 1, 2, 3, 4, 5, 6].map(n => `Reconciling thread batches · ${n} of 6`));
+  for (const id of ["0", String(size), String(2 * size)]) expect(canonical.get(id)).toBe(String(size));
+  expect(canonical.get(String(3 * size))).toBe(String(3 * size));
 });
 
 test("more than 48 independent threads use bounded JEV scope pages without dropping threads", async () => {
@@ -211,4 +364,21 @@ test("read context can resolve unread reports and input messages remain unchange
   expect(result.plan.resolvedTopics).toBe(1);
   expect(result.plan.closedTopics![0]!.sourceIds).toEqual(["a", "b"]);
   expect(JSON.stringify(sources)).toBe(before);
+});
+
+test("a weak informational update alone does not open a decision", () => {
+  const weak = { ...decision("a", "uncertain"), selected: "informational" as const, probability: .52 };
+  expect(reduceCatalogueThread([weak], [source("a")]).status).toBe("informational");
+  expect(reduceCatalogueThread([decision("a", "open"), { ...weak, sourceId: "b" }], [source("a"), source("b", 2)]))
+    .toMatchObject({ status: "open", review: false });
+});
+
+test("same-batch paraphrases coalesce without bridging incompatible bugs", async () => {
+  const proposals = [["first", "bug-A"], ["bridge", ""], ["other", "bug-C"]].map(([id, bug]) =>
+    ({ ...thread, kind: "bug" as const, id: id!, bugIds: bug ? [bug] : [] }));
+  const groups = await reconcileCatchupThreads(proposals, [0,0,0], async () => ({
+    matches: [{ leftId: "first", rightId: "bridge" }, { leftId: "bridge", rightId: "other" }],
+  }), async () => {});
+  expect(groups.get("bridge")).toBe("first");
+  expect(groups.get("other")).toBe("other");
 });

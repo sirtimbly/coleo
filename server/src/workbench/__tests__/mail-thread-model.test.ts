@@ -30,11 +30,12 @@ describe("mail reply relationships", () => {
 	});
 
 	it("deduplicates copies but never merges unrelated conversations just because their subjects match", () => {
-		const first = THREADED_MAIL_FIXTURE[0]!;
+		const first = { ...THREADED_MAIL_FIXTURE[0]!, body: "## What needs your attention\r\n\r\nChoose the package name." };
 		const duplicate = { ...first, id: "copy", mailbox: "sent" as const };
 		const unrelated = { ...first, id: "other", headers: { "Message-ID": "<other@example.test>" } };
 		const threads = buildMailThreadDefinitions([first, duplicate, unrelated], "inbox");
 		expect(threads).toHaveLength(2);
+		expect(threads[0]?.hierarchy.nodes[0]?.data).toMatchObject({ source: "inbox · 1 message", summary: "Choose the package name." });
 		expect(threads.find((thread) => thread.id === "review")?.messageCount).toBe(1);
 		expect(threads.find((thread) => thread.id === "review")?.hierarchy.nodes[1]?.data.locations).toHaveLength(2);
 	});

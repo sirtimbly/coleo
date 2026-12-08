@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { mkdir, rm } from "fs/promises";
 import { join } from "path";
+import { Hono } from "hono";
+import { createDiscoveriesRoutes } from "../../api/routes/discoveries";
 import { Brain } from "../../brain/brain";
 import { initDatabase, type Database } from "../../db";
 import type { Task, Arm } from "../../types";
@@ -879,6 +881,31 @@ describe("Brain runtime flows", () => {
         "[coleo] Verification needed: Completed with issues",
       ]),
     );
+  });
+
+  it("routes an explicitly upstream discovery through the API without creating a project bug or inbox assignment", async () => {
+    const app = new Hono<{ Variables: { db: Database } }>();
+    app.use("*", async (c, next) => { c.set("db", db); await next(); });
+    app.route("/api/discoveries", createDiscoveriesRoutes());
+    const runtime = brain as unknown as {
+      apiRequest(path: string, options: RequestInit): Promise<unknown>;
+      handleArmMessage(message: unknown): Promise<void>;
+    };
+    runtime.apiRequest = async (path, options) => {
+      const response = await app.request(path, { ...options, headers: { "Content-Type": "application/json" } });
+      expect(response.ok).toBe(true);
+      return response.json();
+    };
+    await runtime.handleArmMessage({ from: "arm-1", type: "discovery", payload: {
+      kind: "potential_blocker", severity: "error", title: "Private observation", details: "Private project logs",
+      upstreamProblem: "task-list-lookup", observedCommit: "f".repeat(40),
+    } });
+    const row = db.query<{ status: string; metadata: string }, []>("SELECT status,metadata FROM discoveries WHERE title='Private observation'").get();
+    expect(row?.status).toBe("acknowledged");
+    expect(JSON.parse(row!.metadata)).toMatchObject({ upstreamProblem: "task-list-lookup", observedCommit: null,
+      upstreamReport: { state: "local" } });
+    expect(sentToHuman).toEqual([]);
+    expect(db.query("SELECT id FROM bugs WHERE title='Private observation'").all()).toEqual([]);
   });
 
   it("records bug reports and escalates warning discoveries to humans", async () => {

@@ -28,6 +28,18 @@ const model: CatchupModel = async task => {
   return { context: "The arm has repeatedly been blocked by the same file claim.",
     action: "Please release the claim on src/app.ts for task 1." };
 };
+test("catch-up limits persist across route instances and reject invalid updates", async () => {
+  const app = appWith();
+  const path = "/inbox/catch-up/settings";
+  expect((await (await app.request(path)).json()).settings).toEqual({ inputBytes: 100000, batchMessages: 64 });
+  const settings = { inputBytes: 1000000, batchMessages: 512 };
+  expect((await app.request(path, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(settings) })).status).toBe(200);
+  expect((await (await appWith().request(path)).json()).settings).toEqual(settings);
+  for (const invalid of [{ ...settings, inputBytes: 0 }, { ...settings, inputBytes: 4000001 }, { ...settings, batchMessages: 1.5 }]) {
+    expect((await app.request(path, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(invalid) })).status).toBe(400);
+  }
+  expect((await (await appWith().request(path)).json()).settings).toEqual(settings);
+});
 function appWith(analyst = model, effect = "open") {
   const app = new Hono();
   app.route("/inbox", createInboxCatchupRoutes({ coleoDir: root, planner: async (sources, progress) =>
@@ -55,7 +67,7 @@ async function review(app: Hono): Promise<CatchupJob> {
   throw new Error("Test catch-up did not finish");
 }
 
-test("reviews first, then archives originals and delivers an unread action with working source links", async () => {
+test("older saved reviews still deliver the action and source links that were previewed", async () => {
   const originals = [await message(), await message()];
   const app = appWith();
   const job = await review(app);
@@ -63,8 +75,11 @@ test("reviews first, then archives originals and delivers an unread action with 
   expect((await inbox.list("new")).length).toBe(2);
   expect(await inbox.list("archive")).toEqual([]);
   expect(job.plan?.actions).toHaveLength(1);
-  expect(job.archiveSubjects).toEqual(originals.map((_, index) => ({ sourceId: `source-${index}`, subject: "Task 1 blocked" })));
-  expect((await readCatchup(root, job.id)).sources.every(source => source.body === "")).toBe(true);
+  const legacy = await readCatchup(root, job.id);
+  legacy.job.plan!.applyPolicyVersion = 2;
+  legacy.job.plan!.archiveSourceIds = legacy.sources.map(source => source.id);
+  legacy.job.plan!.retainedSources = [];
+  await writeCatchup(root, legacy);
   const response = await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" });
   expect(response.status).toBe(200);
   const fresh = await inbox.list("new");
@@ -93,7 +108,8 @@ test("Apply leaves uncertain originals byte-for-byte untouched and links retaine
   const app = appWith(); const job = await review(app);
   const stored = await readCatchup(root, job.id);
   const keep = stored.sources.find(source => source.messageId === retained.id)!;
-  stored.job.plan!.archiveSourceIds = stored.job.plan!.archiveSourceIds!.filter(id => id !== keep.id);
+  stored.job.plan!.applyPolicyVersion = 2;
+  stored.job.plan!.archiveSourceIds = stored.sources.filter(source => source.id !== keep.id).map(source => source.id);
   stored.job.plan!.retainedSources = [{ sourceId: keep.id, reason: "Uncertain assignment" }];
   await writeCatchup(root, stored);
   expect((await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" })).status).toBe(200);
@@ -120,7 +136,7 @@ test("a real action can be created while every uncertain original remains in inb
   await writeCatchup(root, stored);
   expect((await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" })).status).toBe(200);
   expect(await readFile(original.filePath!, "utf8")).toBe(before);
-  expect(await inbox.list("new")).toHaveLength(2);
+  expect(await inbox.list("new")).toHaveLength(1);
   expect(await inbox.list("archive")).toHaveLength(0);
 });
 test("reading a source after review invalidates apply without archiving anything", async () => {
@@ -169,10 +185,28 @@ test("persistent schema errors identify the stage without archiving originals", 
   expect(await inbox.list("new")).toHaveLength(1);
   expect(await inbox.list("archive")).toEqual([]);
 });
+test("a malformed final draft reaches review and Apply keeps the linked original in the inbox", async () => {
+  const original = await message();
+  const before = await readFile(original.filePath!);
+  const app = appWith(async (task, input, schema) => task.startsWith("Propose")
+    ? model(task, input, schema) : { context: "Missing action field" });
+  const job = await review(app);
+  expect(job.status).toBe("review");
+  expect(job.plan?.actions[0]?.context).toContain("action (invalid_type)");
+  expect(job.plan?.archiveSourceIds).toEqual([]);
+  expect((await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" })).status).toBe(200);
+  expect(await readFile(original.filePath!)).toEqual(before);
+  expect(await inbox.list("archive")).toHaveLength(0);
+  const summary = (await inbox.list("new")).find(mail => mail.id !== original.id);
+  expect(summary).toBeUndefined();
+});
 test("existing reviews gain archive subject lists without another analysis", async () => {
   await message("Original question");
   const app = appWith(); const job = await review(app);
   const stored = await readCatchup(root, job.id);
+  stored.job.plan!.applyPolicyVersion = 2;
+  stored.job.plan!.archiveSourceIds = ["source-0"];
+  stored.job.plan!.retainedSources = [];
   delete stored.job.archiveSubjects;
   await writeCatchup(root, stored);
   const response = await app.request("/inbox/catch-up");
@@ -219,4 +253,30 @@ test("includes later read, archived, and sent evidence without marking those mes
   const snapshot = await snapshotCatchup(root);
   expect(snapshot.filter(source => source.unread)).toHaveLength(1);
   expect(new Set(snapshot.map(source => source.mailbox))).toEqual(new Set(["inbox", "archive", "sent"]));
+});
+
+test("new reviews compact repeated evidence while keeping an original and excluding generated mail", async () => {
+  await message("First request");
+  await message("Repeated request");
+  const generated = await inbox.write({ from: "brain", to: "human", subject: "Action needed: old summary", body: "Derived",
+    date: new Date(), headers: { "X-Coleo-Catchup-ID": "previous" } });
+  const app = appWith();
+  const job = await review(app);
+  expect(job.unreadCount).toBe(2);
+  expect(job.plan?.applyPolicyVersion).toBe(3);
+  expect(job.plan?.archiveSourceIds).toHaveLength(1);
+  expect(job.plan?.retainedSources).toHaveLength(1);
+  expect((await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" })).status).toBe(200);
+  const mail = await inbox.list("new");
+  expect(mail).toHaveLength(2);
+  expect(mail.filter(m => m.headers["x-coleo-catchup-id"]).map(m => m.id)).toEqual([generated.id]);
+});
+
+test("indexing leaves the manual review lock available", async () => {
+  const stopIndex = await lockCatchup(root, "worker", "index");
+  try {
+    const stopReview = await lockCatchup(root, "manual");
+    try { await expect(lockCatchup(root, "second-worker", "index")).rejects.toThrow("already running"); }
+    finally { await stopReview(); }
+  } finally { await stopIndex(); }
 });

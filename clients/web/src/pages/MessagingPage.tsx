@@ -27,6 +27,7 @@ import { InboxItemPage } from "./InboxItemPage";
 import { inboxItemQueryKey } from "./load-inbox-item";
 import { MessagingThreadDetail } from "./MessagingThreadDetail";
 import { InboxCatchupPanel } from "@/components/InboxCatchupPanel";
+import { InboxActionThreads } from "@/components/InboxActionThreads";
 
 import type { InboxFacet, InboxProjectionItem } from "@/workbench/ProjectionInbox";
 import type { CardPresentationMode } from "@/adaptive-cards/card-presentation";
@@ -61,7 +62,7 @@ export function MessagingPage({ projection = "inbox" }: { projection?: "inbox" |
 }
 
 function ProfileMessagingPage({ projection }: { projection: "inbox" | "mail" }) {
-	const [params] = useWorkspaceSearchParams();
+	const [params, setParams] = useWorkspaceSearchParams();
 	const itemId = params.get("item");
 	const threadId = params.get("thread");
 	if (itemId && !threadId) return <InboxItemPage key={itemId} itemId={itemId} sequence={params.get("sequence")} />;
@@ -70,7 +71,18 @@ function ProfileMessagingPage({ projection }: { projection: "inbox" | "mail" }) 
 		routePath={projection === "mail" ? "/mail" : "/messaging"} />;
 	const namedViewId = params.get("view");
 	if (namedViewId) return <NamedMessagingCollection key={namedViewId} id={namedViewId} projection={projection} />;
-	return <MessagingCollection projection={projection} />;
+	if (projection === "mail") return <MessagingCollection projection={projection} />;
+	const raw = params.get("mode") === "messages" || params.has("facet") || params.has("mailbox");
+	return <div className="flex h-full min-h-0 flex-col">
+		<div role="group" aria-label="Inbox display" className="flex shrink-0 gap-1 border-b border-border bg-surface px-3 py-2">
+			{[{ id: "actions", label: "Action threads" }, { id: "messages", label: "Raw messages" }].map(mode =>
+				<button key={mode.id} type="button" aria-pressed={(mode.id === "messages") === raw}
+					className={`min-h-8 rounded-md px-3 text-sm focus-visible:outline-2 focus-visible:outline-accent ${((mode.id === "messages") === raw) ? "bg-surface-secondary font-semibold" : "text-muted-foreground hover:bg-surface-secondary"}`}
+					onClick={() => { const next = new URLSearchParams(params); next.set("mode", mode.id);
+						if (mode.id === "actions") { next.delete("facet"); next.delete("mailbox"); } setParams(next); }}>{mode.label}</button>)}
+		</div>
+		<div className="min-h-0 flex-1">{raw ? <MessagingCollection projection={params.get("mode") === "messages" ? "mail" : "inbox"} /> : <InboxActionThreads />}</div>
+	</div>;
 }
 
 function NamedMessagingCollection({ id, projection }: { id: string; projection: "inbox" | "mail" }) {

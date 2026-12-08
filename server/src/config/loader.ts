@@ -33,6 +33,8 @@ interface TomlConfig {
 		swarm_action_modes?: ColeoConfig["brain"]["swarmActionModes"];
 		provider?: string;
 		model?: string;
+		model_provider?: ColeoConfig["brain"]["modelProvider"];
+		inbox_model_provider?: ColeoConfig["brain"]["modelProvider"];
 		api_key?: string;
 		refactor_file_threshold_lines?: number;
 	};
@@ -177,6 +179,7 @@ function tomlToConfig(toml: TomlConfig, coleoDir: string): Partial<ColeoConfig> 
 			armGracePeriodMinutes: toml.brain.arm_grace_period_minutes ?? DEFAULT_CONFIG.brain.armGracePeriodMinutes,
 			provider: toml.brain.provider ?? DEFAULT_CONFIG.brain.provider,
 			model: toml.brain.model ?? DEFAULT_CONFIG.brain.model,
+			modelProvider: toml.brain.model_provider ?? toml.brain.inbox_model_provider,
 			apiKey: toml.brain.api_key ?? DEFAULT_CONFIG.brain.apiKey,
 		};
 		if (toml.brain.refactor_file_threshold_lines !== undefined) {
@@ -310,6 +313,7 @@ export function configToToml(config: Partial<ColeoConfig>): TomlConfig {
 			arm_grace_period_minutes: config.brain.armGracePeriodMinutes,
 			provider: config.brain.provider,
 			model: config.brain.model,
+			model_provider: config.brain.modelProvider,
 			api_key: config.brain.apiKey,
 		};
 	}

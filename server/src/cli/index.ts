@@ -56,7 +56,7 @@ if (arm) {
 const discoveries = legacy.commands.find(command => command.name() === "discoveries");
 if (discoveries) {
   const target = program.command("discoveries").description("Local summarizer diagnostic and API-client migration commands");
-  for (const command of discoveries.commands.filter(command => command.name() === "summarize")) target.addCommand(command);
+  for (const command of discoveries.commands.filter(command => ["summarize", "report-upstream"].includes(command.name()))) target.addCommand(command);
   for (const name of ["list", "resolve", "history"]) registerClientMigration(target, name, `discoveries ${name}`);
 }
 const agent = legacy.commands.find(command => command.name() === "agent");

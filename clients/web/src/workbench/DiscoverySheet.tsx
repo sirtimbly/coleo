@@ -16,7 +16,37 @@ import { ResourceSheet, type ResourceSheetColumn } from "./ResourceSheet";
 import { ViewConfigurator } from "./ViewConfigurator";
 import { useViewPreferences } from "./use-view-preferences";
 
-import type { Discovery } from "@/lib";
+import { api, type Discovery } from "@/lib";
+import { isUpstreamProblem, upstreamIssueUrl, type UpstreamReport } from "../../../../server/src/shared/upstream-problems";
+
+function UpstreamIssueAction({ discovery }: { discovery: Discovery }) {
+	const [checking, setChecking] = useState(false);
+	const [report, setReport] = useState<UpstreamReport>();
+	const [error, setError] = useState("");
+	const url = report && upstreamIssueUrl(report);
+	async function prepare() {
+		setChecking(true);
+		setError("");
+		try {
+			setReport(await api.prepareUpstreamReport(discovery.id));
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : "Could not prepare the GitHub issue.");
+		} finally {
+			setChecking(false);
+		}
+	}
+	if (url) {
+		return <a className="text-sm underline" href={url} target="_blank" rel="noopener noreferrer">
+			{report?.state === "linked" ? "View GitHub issue" : "Review draft on GitHub ↗"}
+		</a>;
+	}
+	return <div className="flex items-center gap-2">
+		<span role="status" className="text-xs">{error || report?.detail}</span>
+		<Button size="sm" variant="ghost" isDisabled={checking} onPress={() => void prepare()}>
+			{checking ? "Checking release…" : "Prepare GitHub issue"}
+		</Button>
+	</div>;
+}
 
 const DISCOVERY_COLUMNS: ResourceSheetColumn<Discovery>[] = [
 	{
@@ -83,6 +113,7 @@ export function DiscoverySheet({
 	onLoadMore?: () => void;
 	hasNextPage?: boolean;
 }) {
+	const [selected, setSelected] = useState<Discovery>();
 	const [configuring, setConfiguring] = useState(false);
 	const { view, preferences, updatePreferences, updateShared } = useViewPreferences(
 		"discoveries-sheet",
@@ -116,6 +147,9 @@ export function DiscoverySheet({
 				<span className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
 					Spreadsheet · status is editable
 				</span>
+				{selected && isUpstreamProblem(selected.metadata?.upstreamProblem) && (
+					<UpstreamIssueAction key={selected.id} discovery={selected} />
+				)}
 				<Button size="sm" variant="ghost" onPress={() => setConfiguring(true)}>
 					<SlidersHorizontal className="h-3.5 w-3.5" />
 					View
@@ -123,6 +157,7 @@ export function DiscoverySheet({
 			</div>
 			<ResourceSheet
 				rows={discoveries}
+				onRowSelectionChange={setSelected}
 				columns={DISCOVERY_COLUMNS}
 				preferences={preferences}
 				onPreferencesChange={updatePreferences}

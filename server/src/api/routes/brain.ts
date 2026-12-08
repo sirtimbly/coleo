@@ -11,7 +11,8 @@ import { createBrainSwarmRoutes } from "./brain-swarm";
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { HttpError } from "../middleware";
 import { broadcast, broadcastBrainEvent, broadcastMailEvent } from "../websocket";
-import { getColeoDir } from "../../config";
+import { getColeoDir, loadConfig } from "../../config";
+import { resolveBrainModelConfig } from "../../brain/model-config";
 import { startService, stopService, type ServiceStatus } from "../../daemon";
 import { join } from "path";
 import { mkdir } from "fs/promises";
@@ -125,6 +126,7 @@ interface CommandPublishRequestBody {
 export type { BrainState } from "../../db/state";
 
 interface BrainRouteOptions {
+  coleoDir?: string;
   startBrain?: () => Promise<ServiceStatus>;
   stopBrain?: () => Promise<ServiceStatus>;
 }
@@ -201,12 +203,11 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
   };
 
   app.use("*", async (c, next) => {
-    const coleoDir = getColeoDir();
-    c.set("coleoDir", coleoDir);
+    c.set("coleoDir", options.coleoDir ?? getColeoDir());
     await next();
   });
 
-  app.get("/status", (c) => {
+  app.get("/status", async (c) => {
     const db = c.get("db");
 
     const brainState = getBrainState(db);
@@ -288,7 +289,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
           status: "available",
           checkedAt: row.last_check,
         };
-      } else if (row && issue) {
+      } else if (row && issue && issue.provider === resolveBrainModelConfig((await loadConfig(c.get("coleoDir"))).brain).provider) {
         modelAccess = {
           status: "blocked",
           issueCode: issue.code,
@@ -499,6 +500,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
     const coleoDir = c.get("coleoDir");
     const body = await c.req.json<{
       message: string;
+      taskReview?: { id: string; version: string };
       priority?: "critical" | "high" | "normal" | "low";
       domain?: string;
       inReplyTo?: string;
@@ -509,6 +511,19 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
 
     if (!body.message?.trim()) {
       throw HttpError.badRequest("message is required");
+    }
+
+    let reviewKey: string | undefined;
+    if (body.taskReview !== undefined) {
+      const ref = body.taskReview;
+      if (!ref || typeof ref.id !== "string" || typeof ref.version !== "string" ||
+          !["APPROVE", "REJECT"].some(verb => body.message.trim().split("\n")[0] === `${verb} [${ref.id}]`)) throw HttpError.badRequest("Invalid review response");
+      const task = c.get("db").query<{ requested: string | null }, [string, string]>(`
+        SELECT json_extract(metadata,'$.humanReview.requestedAt') AS requested FROM tasks
+        WHERE id=? AND updated_at=? AND status='completing' AND json_valid(metadata)
+          AND json_extract(metadata,'$.humanReview.status')='pending'`).get(ref.id, ref.version);
+      if (!task) throw new HttpError(409, "This approval changed. Review the latest request.");
+      reviewKey = task.requested ?? ref.version;
     }
 
     // Ensure mail directories exist
@@ -546,6 +561,11 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
       headers["In-Reply-To"] = body.inReplyTo;
       // Also add References header
       headers["References"] = body.inReplyTo;
+    }
+
+    if (body.taskReview && reviewKey) {
+      headers["X-Coleo-Task-Id"] = body.taskReview.id;
+      headers["X-Coleo-Review-Version"] = reviewKey;
     }
 
     if (body.threadId || body.inReplyTo) {

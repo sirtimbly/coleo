@@ -33,6 +33,7 @@ export function createSqliteBrainDb(db: Database): BrainDb {
 
 			const select = [
 				"id",
+				hasColumn(columns, "metadata") ? "json_extract(CASE WHEN json_valid(metadata) THEN metadata END, '$.lastBlockerDecision.response') AS blocker_response" : "NULL AS blocker_response",
 				"subject",
 				hasColumn(columns, "description") ? "description" : "'' as description",
 				hasColumn(columns, "status") ? "status" : "'pending' as status",
@@ -283,7 +284,7 @@ export function createSqliteBrainDb(db: Database): BrainDb {
 		},
 
 		getBug(bugId: string): BrainBugRecord | null {
-			return this.listBugs({ limit: 500 }).find((bug) => bug.id === bugId) || null;
+			return this.listBugs().find((bug) => bug.id === bugId) || null;
 		},
 
 		listDiscoveries(filters: BrainDiscoveryListFilters = {}): BrainDiscoveryRecord[] {

@@ -1,4 +1,5 @@
-import { resolveBrainModelConfigSource } from "./model-config";
+import { canUseBrainModel, resolveBrainModelConfigSource } from "./model-config";
+import { requestBrainCompletion } from "./model-completion";
 import {
 	detectBrainModelAccessIssue,
 	type BrainModelAccessIssue,
@@ -59,9 +60,8 @@ export class MailProcessor {
 		body: string,
 		systemPrompt: string,
 	): Promise<ProcessedIntent> {
-		const { apiKey, baseUrl, model, provider } =
-			await resolveBrainModelConfigSource(this.modelConfigSource);
-		if (!apiKey) {
+		const config = await resolveBrainModelConfigSource(this.modelConfigSource);
+		if (!canUseBrainModel(config)) {
 			return this.fallbackParse(subject, body);
 		}
 
@@ -71,21 +71,10 @@ Body:
 ${body}`;
 
 		try {
-			const response = await fetch(`${baseUrl}/chat/completions`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${apiKey}`,
-				},
-				body: JSON.stringify({
-					model,
-					messages: [
-						{ role: "system", content: systemPrompt },
-						{ role: "user", content: userMessage },
-					],
-					// temperature: 0.3,
-					max_completion_tokens: 2500 + userMessage.length,
-				}),
+			const response = await requestBrainCompletion(config, {
+				system: systemPrompt,
+				user: userMessage,
+				maxCompletionTokens: 2500 + userMessage.length,
 			});
 
 			if (!response.ok) {
@@ -93,7 +82,7 @@ ${body}`;
 				const modelIssue = detectBrainModelAccessIssue(
 					response.status,
 					err,
-					provider,
+					config.provider,
 				);
 				this.logger(
 					`[mail-processor] OpenAI API error: ${err.substring(0, 200)}`,

@@ -389,6 +389,7 @@ export class ApiDatabase implements McpDb, BrainDb {
 			updatedAt: task.updatedAt,
 			completedAt: task.completedAt ?? null,
 			context: task.context,
+			blockerResponse: task.metadata?.lastBlockerDecision?.response,
 		};
 	}
 
@@ -629,10 +630,17 @@ export class ApiDatabase implements McpDb, BrainDb {
 			args.push("--data", JSON.stringify(body));
 		}
 
-		const result = spawnSync("curl", args, { encoding: "utf8" });
+		// Task descriptions can make a single page exceed the default 1 MiB buffer.
+		const result = spawnSync("curl", args, {
+			encoding: "utf8",
+			maxBuffer: 16 * 1024 * 1024,
+		});
 		if (result.status !== 0) {
+			const errorCode = result.error && "code" in result.error
+				? String(result.error.code)
+				: undefined;
 			throw new Error(
-				`MCP API request failed (${method} ${path}): ${result.stderr || "unknown error"}`,
+				`MCP API request failed (${method} ${path}): ${result.stderr || errorCode || result.signal || "unknown error"}`,
 			);
 		}
 

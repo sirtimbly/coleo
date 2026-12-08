@@ -23,6 +23,7 @@ export function mapTaskRows(rows: Array<Record<string, unknown>>): BrainTaskReco
 		id: String(row.id || ""),
 		subject: String(row.subject || ""),
 		description: String(row.description || ""),
+		...(typeof row.blocker_response === "string" ? { blockerResponse: row.blocker_response } : {}),
 		status: String(row.status || "pending"),
 		priority: String(row.priority || "normal"),
 		sourceType: String(row.source_type || "manual"),

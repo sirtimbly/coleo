@@ -29,6 +29,7 @@ export interface BrainTaskRecord {
   updatedAt: string;
   completedAt: string | null;
   context?: Task["context"];
+  blockerResponse?: string;
 }
 
 export interface BrainTaskListFilters {
