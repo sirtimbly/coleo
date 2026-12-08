@@ -28,6 +28,7 @@ import { appendTaskAttachmentsToPromptText } from "../../lib/prompt-attachments"
 import { supportsInputModality } from "../../harness/model-resolver";
 import { searchStatusHistory } from "../../vector/indexing-pipeline";
 import { recordMetricSnapshot } from "../arm-metrics";
+import { estimateLaunchCost, subscriptionRates, type ArmPricingContext } from "../subscription-cost";
 import { resolveApiUrl, resolveNatsUrl } from "../../network-config";
 import type { TaskAttachment } from "../../types";
 
@@ -2894,6 +2895,52 @@ export function createArmsRoutes() {
       tokens: arm.totalTokens ?? 0,
       cost: arm.totalCost ?? 0,
     });
+  });
+
+  app.get("/:id/launch-usage", async (c) => {
+    const id = c.req.param("id");
+    const db = c.get("db");
+    const arm = db.query<ArmPricingContext, [string]>(
+      "SELECT harness, provider, model, host, agent_id AS agentId FROM arms WHERE id = ?",
+    ).get(id);
+    if (!arm) throw HttpError.notFound(`Arm not found: ${id}`);
+    const query = db.query<{ tokens: number | null; cost: number | null; recordedTokens: number }, [string, string]>(`
+      WITH session_totals AS (
+        SELECT s.tokens, s.cost,
+          SUM(m.input_tokens + m.output_tokens + m.reasoning_tokens + m.cache_read_tokens + m.cache_write_tokens)
+            AS recorded_tokens,
+          SUM(m.cost) AS recorded_cost
+        FROM arm_session_usage s LEFT JOIN arm_message_metrics m
+          ON m.arm_id = s.arm_id AND m.session_id = s.session_id
+        WHERE s.arm_id = ? GROUP BY s.session_id
+      ), missing AS (
+        SELECT COALESCE(SUM(MAX(0, tokens - COALESCE(recorded_tokens, 0))), 0) AS tokens,
+               COALESCE(SUM(MAX(0, cost - COALESCE(recorded_cost, 0))), 0) AS cost
+        FROM session_totals
+      )
+      SELECT MAX(0, a.total_tokens - COALESCE(b.tokens, 0)) AS recordedTokens,
+             MAX(0, a.total_tokens - COALESCE(b.tokens, 0)) + missing.tokens AS tokens,
+             MAX(0, a.total_cost - COALESCE(b.cost, 0)) + missing.cost AS cost
+      FROM arms a LEFT JOIN arm_launch_usage_baselines b ON b.arm_id = a.id
+      CROSS JOIN missing
+      WHERE a.id = ?
+    `);
+    let usage = query.get(id, id);
+    if (!usage) throw HttpError.notFound(`Arm not found: ${id}`);
+    if (usage.cost === 0 && usage.tokens && usage.tokens > 0) {
+      const rates = await subscriptionRates(arm);
+      if (rates) {
+        // New steps may arrive while the host or price catalog is being queried.
+        usage = query.get(id, id);
+        if (!usage) throw HttpError.notFound(`Arm not found: ${id}`);
+        if (usage.cost === 0 && usage.tokens !== null) {
+          const amount = estimateLaunchCost(db, id, usage.tokens, usage.recordedTokens, rates);
+          if (amount !== null) return c.json({ tokens: usage.tokens, cost: usage.cost,
+            estimate: { amount, model: rates.matchedModel, source: rates.source, pricedAt: rates.fetchedAt } });
+        }
+      }
+    }
+    return c.json({ tokens: usage.tokens, cost: usage.cost });
   });
 
   /**

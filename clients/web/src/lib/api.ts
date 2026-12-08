@@ -589,6 +589,16 @@ class ApiClient {
     }>(`/arms/${encodeURIComponent(id)}/messages?limit=${limit}`);
   }
 
+  async getArmLaunchUsage(id: string) {
+    return this.request<{
+      tokens: number | null;
+      cost: number | null;
+      estimate?: { amount: number; model: string; source: "openrouter"; pricedAt: string };
+    }>(
+      `/arms/${encodeURIComponent(id)}/launch-usage`,
+    );
+  }
+
   async getArmState(id: string) {
     return this.request<{
       state: string;

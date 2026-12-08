@@ -12,10 +12,10 @@ import { promisify } from "node:util";
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { mkdir, readFile, writeFile } from "fs/promises";
-import { homedir } from "os";
 import { join } from "path";
 
 import { getColeoDir } from "../../config";
+import { readOpenCodeAuth } from "../../harness/opencode-auth";
 import {
   getOpenRouterPricingCatalog,
   resolveOpenRouterPricing,
@@ -188,11 +188,6 @@ function getOpenCodeModelsCachePath(): string {
   return join(getColeoDir(), "cache", "opencode-models.json");
 }
 
-function getOpenCodeAuthFilePath(): string {
-  const home = process.env.HOME || homedir();
-  return join(home, ".local", "share", "opencode", "auth.json");
-}
-
 function stripAnsi(value: string): string {
   return value.replace(/\u001b\[[0-9;]*m/g, "");
 }
@@ -230,16 +225,8 @@ function getEnvironmentAuthenticatedProviders(): string[] {
 export async function getLocallyAuthenticatedProviders(): Promise<string[]> {
   const providerIds = new Set<string>(getEnvironmentAuthenticatedProviders());
 
-  try {
-    const content = await readFile(getOpenCodeAuthFilePath(), "utf8");
-    const auth = JSON.parse(content) as Record<string, unknown>;
-    for (const providerId of Object.keys(auth)) {
-      if (providerId.trim()) {
-        providerIds.add(providerId);
-      }
-    }
-  } catch {
-    // Missing auth file is acceptable; env vars may still provide auth.
+  for (const providerId of Object.keys(await readOpenCodeAuth())) {
+    if (providerId.trim()) providerIds.add(providerId);
   }
 
   return [...providerIds].sort((a, b) => a.localeCompare(b));

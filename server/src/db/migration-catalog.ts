@@ -99,6 +99,8 @@ import {
 } from "./migrations/schema-05";
 import { addDraftTaskStatus } from "./migrations/task-draft-status";
 import { MIGRATION_072_TASK_HANDOFF } from "./migrations/task-handoff";
+import { MIGRATION_074_ARM_LAUNCH_USAGE } from "./migrations/arm-launch-usage";
+import { MIGRATION_075_ARM_SESSION_USAGE } from "./migrations/arm-session-usage";
 import { normalizeArmContextDefaults } from "./migrations/arm-context-defaults";
 import type { Migration } from "./migration-runner";
 
@@ -181,6 +183,9 @@ export function getMigrations(): Migration[] {
       roles TEXT NOT NULL, agent_id TEXT, notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     );`],
+    ["074_arm_launch_usage", MIGRATION_074_ARM_LAUNCH_USAGE],
+    ["075_arm_session_usage", MIGRATION_075_ARM_SESSION_USAGE],
+    ["076_arm_session_token_breakdown", "ALTER TABLE arm_session_usage ADD COLUMN token_breakdown TEXT"],
 	];
   return migrations.map(([name, sql, columns]) => ({
     name, sql, columns,

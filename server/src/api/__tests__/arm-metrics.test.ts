@@ -2,12 +2,15 @@ import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 
 import { recordMessageMetrics, recordMetricSnapshot } from "../arm-metrics";
+import { normalizeV2Event } from "../../harness/opencode-v2-events";
+import { MIGRATION_075_ARM_SESSION_USAGE } from "../../db/migrations/arm-session-usage";
 
 function createDb(): Database {
   const db = new Database(":memory:");
   db.exec(`
     CREATE TABLE arms (
       id TEXT PRIMARY KEY,
+      session_id TEXT,
       current_context_used INTEGER NOT NULL DEFAULT 0,
       context_budget INTEGER NOT NULL DEFAULT 300000,
       total_tokens INTEGER DEFAULT 0,
@@ -40,10 +43,36 @@ function createDb(): Database {
     );
     INSERT INTO arms (id, updated_at) VALUES ('arm-1', '2026-01-01T00:00:00.000Z');
   `);
+  db.exec("CREATE TABLE arm_launch_usage_baselines (arm_id TEXT PRIMARY KEY)");
+  db.exec(MIGRATION_075_ARM_SESSION_USAGE);
+  db.exec("ALTER TABLE arm_session_usage ADD COLUMN token_breakdown TEXT");
   return db;
 }
 
 describe("arm message metrics", () => {
+  it("records V2 step usage once per assistant message and ignores cumulative session updates", () => {
+    const db = createDb();
+    try {
+      const now = new Date().toISOString();
+      const data = {
+        sessionID: "session-2", assistantMessageID: "msg-2", cost: 0.125,
+        tokens: { input: 10, output: 3, reasoning: 2, cache: { read: 7, write: 1 } },
+      };
+      const event = normalizeV2Event({ type: "session.step.ended", data }, new Map());
+      recordMessageMetrics(db, "arm-1", event.type, event.properties!, now);
+      recordMessageMetrics(db, "arm-1", event.type, { ...event.properties, _timestamp: now }, now);
+      recordMessageMetrics(db, "arm-1", "session.usage.updated", { ...data, cost: 99 }, now);
+      recordMessageMetrics(db, "arm-1", "message.part.updated", {
+        part: { ...data, type: "step-finish", id: "v1-part", messageID: "v1-message" },
+      }, now);
+      expect(db.query("SELECT message_id, session_id, context_used, cost FROM arm_message_metrics").all())
+        .toEqual([{ message_id: "msg-2", session_id: "session-2", context_used: 23, cost: 0.125 }]);
+      expect(db.query("SELECT context_used, total_tokens, total_cost FROM arm_metric_history").all())
+        .toEqual([{ context_used: 23, total_tokens: 23, total_cost: 0.125 }]);
+    } finally {
+      db.close();
+    }
+  });
   it("updates context and cost idempotently from completed assistant messages", () => {
     const db = createDb();
     const now = Date.now();
