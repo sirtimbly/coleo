@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { Hono } from "hono";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { createArmsRoutes } from "../routes/arms";
 import { MIGRATION_074_ARM_LAUNCH_USAGE } from "../../db/migrations/arm-launch-usage";
 import { MIGRATION_075_ARM_SESSION_USAGE } from "../../db/migrations/arm-session-usage";
+import { MIGRATION_077_ARM_LAUNCH_PRICING } from "../../db/migrations/arm-launch-pricing";
+import { getArmClient, setArmClient } from "../arm-client-registry";
+import type { ArmClient } from "../../nats/arm-client";
 import { recordMessageMetrics } from "../arm-metrics";
 import { estimateLaunchCost } from "../subscription-cost";
 import { parseOpenRouterPricingCatalog, resolveOpenRouterPricing } from "../../lib/openrouter-pricing";
@@ -85,6 +91,7 @@ describe("arms metric history routes", () => {
 
 	beforeEach(() => {
 		db = createTestDb();
+		db.exec(MIGRATION_077_ARM_LAUNCH_PRICING);
 		app = new Hono<{ Variables: { db: Database } }>();
 		app.use("*", async (c, next) => {
 			c.set("db", db);
@@ -95,6 +102,40 @@ describe("arms metric history routes", () => {
 
 	afterEach(() => {
 		db.close();
+	});
+
+	it("keeps the remote subscription estimate after stop and discards it on a different launch", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "launch-pricing-"));
+		const previousDir = process.env.COLEO_DIR;
+		const previousClient = getArmClient();
+		try {
+			process.env.COLEO_DIR = dir;
+			await mkdir(join(dir, "cache"));
+			await writeFile(join(dir, "cache", "openrouter-pricing-v2.json"), JSON.stringify({
+				fetchedAt: new Date().toISOString(), models: [{ id: "fixture/model", input: 2, output: 4 }],
+			}));
+			setArmClient({ getOpenCodeProviders: async () => ({ data: { providers: [
+				{ id: "fixture", connected: true, authMethod: "oauth" },
+			] } }) } as unknown as ArmClient);
+			db.exec(`UPDATE arms SET pid=12, session_id='s', host='remote', agent_id='remote-agent',
+				harness='opencode-api', provider='fixture', model='model', total_cost=0, total_tokens=69`);
+			db.exec(MIGRATION_074_ARM_LAUNCH_USAGE);
+			db.exec(MIGRATION_075_ARM_SESSION_USAGE);
+			const usage = async () => (await app.request("/api/arms/arm-1/launch-usage")).json();
+			const live = await usage();
+			expect(live.estimate.model).toBe("fixture/model");
+			db.exec("UPDATE arms SET pid=NULL, session_id=NULL, agent_id=NULL, host=NULL");
+			setArmClient(null);
+			expect(await usage()).toEqual(live);
+			db.exec("UPDATE arms SET pid=13, session_id='new', host='another-host', agent_id='another-agent'");
+			db.exec("UPDATE arms SET total_tokens=70");
+			expect(await usage()).toEqual({ tokens: 1, cost: 0 });
+		} finally {
+			setArmClient(previousClient);
+			if (previousDir === undefined) delete process.env.COLEO_DIR;
+			else process.env.COLEO_DIR = previousDir;
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 
 	it("prices only this launch, using cache, reasoning, per-request tiers and missing checkpoint tokens", () => {

@@ -32,9 +32,18 @@ async function hasSubscription(arm: ArmPricingContext, provider: string): Promis
   return (await cached.providers).includes(provider);
 }
 
-export async function subscriptionRates(arm: ArmPricingContext): Promise<OpenRouterPricingEstimate | undefined> {
-  if (!arm.model || !arm.provider || !await hasSubscription(arm, arm.provider)) return;
-  return resolveOpenRouterPricing(await getOpenRouterPricingCatalog(), arm.provider, arm.model);
+export async function subscriptionRates(db: Database, armId: string): Promise<OpenRouterPricingEstimate | undefined> {
+  const arm = db.query<ArmPricingContext & { id: number; subscription: number }, [string]>(
+    "SELECT id, agent_id AS agentId, host, harness, provider, model, subscription FROM arm_launch_pricing WHERE arm_id = ?",
+  ).get(armId);
+  if (!arm?.model || !arm.provider) return;
+  if (!arm.subscription) {
+    if (!await hasSubscription(arm, arm.provider)) return;
+    db.run("UPDATE arm_launch_pricing SET subscription = 1 WHERE id = ?", [arm.id]);
+  }
+  const rates = resolveOpenRouterPricing(await getOpenRouterPricingCatalog(), arm.provider, arm.model);
+  // Never apply a delayed host/catalog response to a replacement launch.
+  if (db.query("SELECT 1 FROM arm_launch_pricing WHERE id = ?").get(arm.id)) return rates;
 }
 
 type TokenCounts = [input: number, output: number, reasoning: number, cacheRead: number, cacheWrite: number];

@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { readArmTaskEfficiency } from "../arm-task-efficiency";
-import { MIGRATION_077_ARM_MESSAGE_RUN } from "../../db/migrations/arm-message-run";
+import { MIGRATION_078_ARM_MESSAGE_RUN } from "../../db/migrations/arm-message-run";
 
 let db: Database;
 beforeEach(() => {
@@ -14,7 +14,7 @@ beforeEach(() => {
       output_tokens INTEGER, reasoning_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, cost REAL);
     INSERT INTO arms VALUES ('a',NULL,NULL);
   `);
-  db.exec(MIGRATION_077_ARM_MESSAGE_RUN);
+  db.exec(MIGRATION_078_ARM_MESSAGE_RUN);
 });
 afterEach(() => db.close());
 

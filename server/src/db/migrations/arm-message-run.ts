@@ -1,4 +1,4 @@
-export const MIGRATION_077_ARM_MESSAGE_RUN = `
+export const MIGRATION_078_ARM_MESSAGE_RUN = `
 ALTER TABLE arm_message_metrics ADD COLUMN run_id TEXT;
 
 -- Preserve the arm's explicit focus when it has multiple outstanding claims.

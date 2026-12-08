@@ -28,7 +28,7 @@ import { appendTaskAttachmentsToPromptText } from "../../lib/prompt-attachments"
 import { supportsInputModality } from "../../harness/model-resolver";
 import { searchStatusHistory } from "../../vector/indexing-pipeline";
 import { recordMetricSnapshot } from "../arm-metrics";
-import { estimateLaunchCost, subscriptionRates, type ArmPricingContext } from "../subscription-cost";
+import { estimateLaunchCost, subscriptionRates } from "../subscription-cost";
 import { readArmTaskEfficiency } from "../arm-task-efficiency";
 import { resolveApiUrl, resolveNatsUrl } from "../../network-config";
 import type { TaskAttachment } from "../../types";
@@ -2901,20 +2901,13 @@ export function createArmsRoutes() {
   app.get("/:id/task-efficiency", async (c) => {
     const db = c.get("db");
     const id = c.req.param("id");
-    const arm = db.query<ArmPricingContext, [string]>(
-      "SELECT harness, provider, model, host, agent_id AS agentId FROM arms WHERE id = ?",
-    ).get(id);
-    if (!arm) throw HttpError.notFound(`Arm not found: ${id}`);
-    return c.json(readArmTaskEfficiency(db, id, await subscriptionRates(arm)));
+    if (!db.query("SELECT id FROM arms WHERE id = ?").get(id)) throw HttpError.notFound(`Arm not found: ${id}`);
+    return c.json(readArmTaskEfficiency(db, id, await subscriptionRates(db, id)));
   });
 
   app.get("/:id/launch-usage", async (c) => {
     const id = c.req.param("id");
     const db = c.get("db");
-    const arm = db.query<ArmPricingContext, [string]>(
-      "SELECT harness, provider, model, host, agent_id AS agentId FROM arms WHERE id = ?",
-    ).get(id);
-    if (!arm) throw HttpError.notFound(`Arm not found: ${id}`);
     const query = db.query<{ tokens: number | null; cost: number | null; recordedTokens: number }, [string, string]>(`
       WITH session_totals AS (
         SELECT s.tokens, s.cost,
@@ -2939,7 +2932,7 @@ export function createArmsRoutes() {
     let usage = query.get(id, id);
     if (!usage) throw HttpError.notFound(`Arm not found: ${id}`);
     if (usage.cost === 0 && usage.tokens && usage.tokens > 0) {
-      const rates = await subscriptionRates(arm);
+      const rates = await subscriptionRates(db, id);
       if (rates) {
         // New steps may arrive while the host or price catalog is being queried.
         usage = query.get(id, id);
