@@ -68,6 +68,7 @@ import { presentInboxItem } from "@/adaptive-cards/presenters";
 import { ArmActivityChart } from "@/components/ArmActivityChart";
 import { ArmContextUsageChart } from "@/components/ArmContextUsageChart";
 import { ArmCostUsageChart } from "@/components/ArmCostUsageChart";
+import { ArmTaskEfficiencyPanel } from "./arm-task-efficiency-panel";
 import {
 	WorkbenchEmptyState,
 	WorkbenchHeader,
@@ -2147,6 +2148,7 @@ function ArmViewerConsole({
 						</dl>
 					</div>
 
+					<ArmTaskEfficiencyPanel key={arm.id} armId={arm.id} />
 					<ArmAnalysisPanel
 						analysis={analysis}
 						loading={analysisLoading}

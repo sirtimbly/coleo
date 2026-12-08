@@ -48,8 +48,8 @@ interface MessageCounts {
   cacheWrite: number;
 }
 
-function tokenCost([input, output, reasoning, read, write]: TokenCounts, rates: OpenRouterPricingEstimate,
-  applyContextTier: boolean): number {
+export function tokenCost([input, output, reasoning, read, write]: TokenCounts, rates: OpenRouterPricingEstimate,
+  applyContextTier = true): number {
   const prompt = input + read + write;
   const rate = (applyContextTier && rates.tiers?.find(tier => prompt >= tier.minPromptTokens)) || rates;
   return (input * rate.input + (output + reasoning) * rate.output
