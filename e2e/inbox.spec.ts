@@ -156,7 +156,7 @@ test("launcher navigation exposes the unified Inbox instead of legacy stream pag
 	await page.getByRole("button", { name: /^Open Inbox(?: · \d+ open proposals)?$/ }).click();
 
 	await expect(page).toHaveURL(/\/messaging\?facet=attention$/);
-	await expect(page.getByText("Task blocked: Task task-dashboard", { exact: true })).toBeVisible();
+	await expect(page.getByText("Task blocked: Task task-dashboard", { exact: true })).toHaveCount(0);
 	await expect(page.getByRole("link", { name: "Inbox", exact: true })).toBeVisible();
 	await expect(page.getByRole("link", { name: "Project Mail", exact: true })).toBeVisible();
 	await expect(page.getByRole("link", { name: "Activity", exact: true })).toHaveCount(0);

@@ -69,7 +69,7 @@ test("previews the trusted catalog at narrow and wide panel widths", async ({ pa
 
 test("opens an Inbox event as a restorable card identity", async ({ page }) => {
 	await installMockApi(page, { recentEvents: [blockedTaskEvent] });
-	await page.goto("/messaging?facet=attention");
+	await page.goto("/messaging?facet=all");
 
 	const eventRow = page.locator(".tabulator-row").filter({
 		hasText: "Task blocked: Task task-dashboard",
