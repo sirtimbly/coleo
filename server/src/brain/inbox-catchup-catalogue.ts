@@ -405,7 +405,13 @@ Answer yes for a genuinely outstanding requirement decision/approval, an explici
   const archiveIds = new Set(archiveSourceIds);
   const retainedSources = sources.flatMap((source, index) => source.unread && !archiveIds.has(source.id)
     ? [{ sourceId: source.id, reason: evaluated[index]!.assessment.retainReason ?? "Original retained for review." }] : []);
-  const plan: CatchupPlan = { actions: drafts.map(draft => draft.action), closedTopics,
+  const actions = drafts.map(({ action }, index) => {
+    const { assignments, originals } = pending[index]!;
+    const requests = new Set(assignments.filter(d => d.effect === "open" || d.effect === "reopened").map(d => d.sourceId));
+    const request = originals.findLast(source => source.unread && requests.has(source.id));
+    return request ? { ...action, requestSourceId: request.id } : action;
+  });
+  const plan: CatchupPlan = { actions, closedTopics,
     resolvedTopics: closedTopics.filter(topic => topic.status === "resolved").length,
     informationalTopics: closedTopics.filter(topic => topic.status === "informational").length,
     applyPolicyVersion: 2, archiveSourceIds, retainedSources,

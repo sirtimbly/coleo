@@ -254,13 +254,21 @@
 .coleo-tabulator-resource-sheet .tabulator-menu .tabulator-menu-item,
 .coleo-tabulator-resource-sheet .tabulator-edit-list .tabulator-edit-list-item {
 	padding: 0.5rem 0.7rem;
+	background: var(--surface-secondary);
+	color: var(--foreground);
 }
 
 .coleo-tabulator-resource-sheet .tabulator-menu .tabulator-menu-item:hover,
 .coleo-tabulator-resource-sheet .tabulator-edit-list .tabulator-edit-list-item:hover,
+.coleo-tabulator-resource-sheet .tabulator-edit-list .tabulator-edit-list-item.focused,
 .coleo-tabulator-resource-sheet .tabulator-edit-list .tabulator-edit-list-item.active {
 	background: color-mix(in srgb, var(--accent) 16%, var(--surface-secondary));
 	color: var(--foreground);
+}
+
+.coleo-tabulator-resource-sheet .tabulator-edit-list .tabulator-edit-list-item.focused {
+	outline: 1px solid var(--accent);
+	outline-offset: -1px;
 }
 
 .coleo-tabulator-resource-sheet .tabulator-menu .tabulator-menu-item.tabulator-menu-item-disabled {

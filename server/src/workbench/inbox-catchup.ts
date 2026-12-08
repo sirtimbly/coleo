@@ -3,6 +3,8 @@ export interface CatchupAction {
   context: string;
   action: string;
   sourceIds: string[];
+  /** Most recent unread original that actually opened or reopened this decision. */
+  requestSourceId?: string;
 }
 export interface CatchupJevMetrics {
   requests: number; questions: number; inputTokens: number; outputTokens: number;
@@ -46,10 +48,12 @@ export function retainActionOriginals(plan: CatchupPlan, sources: readonly Catch
   const unread = new Set(sources.filter(source => source.unread).map(source => source.id));
   for (const action of plan.actions) {
     const evidence = action.sourceIds.filter(id => unread.has(id));
-    if (evidence.some(id => !archive.has(id))) continue;
-    const latest = evidence.at(-1);
-    if (latest && archive.delete(latest)) {
-      plan.retainedSources.push({ sourceId: latest, reason: "Kept as the original for this open decision." });
+    const request = action.requestSourceId;
+    const candidates = request && evidence.includes(request) ? [request] : evidence;
+    if (candidates.some(id => !archive.has(id))) continue;
+    const original = candidates.at(-1);
+    if (original && archive.delete(original)) {
+      plan.retainedSources.push({ sourceId: original, reason: "Kept as the original for this open decision." });
     }
   }
   plan.archiveSourceIds = [...archive];

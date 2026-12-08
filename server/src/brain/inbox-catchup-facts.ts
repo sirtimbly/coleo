@@ -8,6 +8,7 @@ import type { CatchupSource } from "../workbench/inbox-catchup";
 interface TaskFact {
   id: string; subject: string; status: string; assigned_to: string | null; blocked_category: string | null;
   blocker_decision?: string | null; blocked_reason?: string | null; blocked_needs_human: number; updated_at: string;
+  human_review_status?: string | null; human_review_requested_at?: string | null;
 }
 interface BugFact {
   id: string; title: string; status: string; source_task_id: string | null; assignee_arm_id: string | null;
@@ -86,7 +87,9 @@ export function readCatchupFacts(runtime: string, sources: readonly CatchupSourc
     const snapshot = database.transaction(() => ({
       tasks: database.query<TaskFact, []>(`SELECT id,subject,status,assigned_to,blocked_category,
         blocked_reason,blocked_needs_human,updated_at,
-        json_extract(CASE WHEN json_valid(metadata) THEN metadata END,'$.lastBlockerDecision') AS blocker_decision FROM tasks`).all(),
+        json_extract(CASE WHEN json_valid(metadata) THEN metadata END,'$.lastBlockerDecision') AS blocker_decision,
+        json_extract(CASE WHEN json_valid(metadata) THEN metadata END,'$.humanReview.status') AS human_review_status,
+        json_extract(CASE WHEN json_valid(metadata) THEN metadata END,'$.humanReview.requestedAt') AS human_review_requested_at FROM tasks`).all(),
       bugs: database.query<BugFact, []>(`SELECT id,title,status,source_task_id,assignee_arm_id,resolution,updated_at FROM bugs`).all(),
       arms: database.query<ArmFact, []>("SELECT id,name,status,current_task_id,updated_at FROM arms").all(),
       claims: database.query<ClaimFact, []>("SELECT arm_id,file_path,claim_type,claimed_at FROM claims WHERE released_at IS NULL").all(),
@@ -162,7 +165,12 @@ export function readCatchupFacts(runtime: string, sources: readonly CatchupSourc
     }
     previousReferences = { runtime, catalogue, sources: refs };
     // Include state for exact references only, not an unrelated dump of every task.
-    return { capturedAt, tasks: snapshot.tasks.filter(task => usedTasks.has(task.id)),
+    const tasks = snapshot.tasks.filter(task => usedTasks.has(task.id)).map(({ human_review_status, human_review_requested_at, ...task }) => ({
+      ...task,
+      ...(human_review_status != null && { human_review_status }),
+      ...(human_review_requested_at != null && { human_review_requested_at }),
+    }));
+    return { capturedAt, tasks,
       bugs: snapshot.bugs.filter(bug => usedBugs.has(bug.id)), arms: snapshot.arms.filter(arm => usedArms.has(arm.id)),
       activeClaims: activeClaims.filter(claim => sources.some(source => `${source.subject}\n${source.body}`.includes(claim.file_path))), messages,
       decisionRecords: readDecisionRecords(workspace),

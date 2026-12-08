@@ -4,6 +4,8 @@ import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Maildir } from "../../mail/maildir";
+import { initDatabase } from "../../db";
+import { readCatchupFacts } from "../../brain/inbox-catchup-facts";
 import { createInboxCatchupRoutes } from "../routes/inbox-catchup";
 import { planCatalogueCatchup } from "../../brain/inbox-catchup-catalogue";
 import { formatErrorResponse } from "../middleware/error";
@@ -40,15 +42,18 @@ test("catch-up limits persist across route instances and reject invalid updates"
   }
   expect((await (await appWith().request(path)).json()).settings).toEqual(settings);
 });
-function appWith(analyst = model, effect = "open") {
+function appWith(analyst = model, classify: string | ((subject: string) => string) = "open", withFacts = false) {
   const app = new Hono();
   app.route("/inbox", createInboxCatchupRoutes({ coleoDir: root, planner: async (sources, progress) =>
-    (await planCatalogueCatchup(sources, analyst, { progress, query: async request => ({
-      model: "jev-test", usage: { input_tokens: 1, output_tokens: 1 },
-      answers: Object.fromEntries(Object.entries(request.questions).map(([id, question]) => [id,
-        question.type === "noul" ? { type: "noul", noul: 0 } : { type: "choice", choice: effect, confidence: 1,
-          probabilities: Object.fromEntries(["unrelated", "open", "resolved", "reopened", "informational", "uncertain"].map(key => [key, key === effect ? 1 : 0])) }])),
-    }) })).plan }));
+    (await planCatalogueCatchup(sources, analyst, { progress, facts: withFacts ? readCatchupFacts(root, sources) : undefined, query: async request => {
+      const effect = typeof classify === "string" ? classify : classify((request.state.message as { subject: string }).subject);
+      return {
+        model: "jev-test", usage: { input_tokens: 1, output_tokens: 1 },
+        answers: Object.fromEntries(Object.entries(request.questions).map(([id, question]) => [id,
+          question.type === "noul" ? { type: "noul", noul: 0 } : { type: "choice", choice: effect, confidence: 1,
+            probabilities: Object.fromEntries(["unrelated", "open", "resolved", "reopened", "informational", "uncertain"].map(key => [key, key === effect ? 1 : 0])) }])),
+      };
+    } })).plan }));
   app.onError((error, c) => formatErrorResponse(c, error));
   return app;
 }
@@ -100,6 +105,33 @@ test("new arrivals are not archived by an older review", async () => {
   const later = await message("New issue");
   expect((await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" })).status).toBe(200);
   expect((await inbox.list("new")).some(mail => mail.id === later.id)).toBe(true);
+});
+test("compacting a decision keeps the actual request when a later progress report mentions it", async () => {
+  const request = await message("Please release the claim");
+  const report = await inbox.write({ from: request.from, to: request.to, subject: "Still waiting", body: "No change.",
+    date: new Date(request.date.getTime() + 60_000), headers: {} });
+  const app = appWith(model, subject => subject === report.subject ? "informational" : "open");
+  const job = await review(app);
+  expect(job.archiveSubjects?.map(source => source.subject)).toEqual([report.subject]);
+  expect((await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" })).status).toBe(200);
+  expect((await inbox.list("new")).map(mail => mail.id)).toEqual([request.id]);
+  expect((await inbox.list("archive")).map(mail => mail.id)).toEqual([report.id]);
+});
+test("changing the referenced human review invalidates Apply even if the task stays completing", async () => {
+  const db = await initDatabase(join(root, "coleo.db"));
+  try {
+    db.run(`INSERT INTO tasks(id,subject,description,status,metadata) VALUES('task-review','Export','',
+      'completing','{"humanReview":{"status":"pending"}}')`);
+    const original = await message("Review task-review");
+    const app = appWith(model, "resolved", true);
+    const job = await review(app);
+    expect(job.status).toBe("review");
+    expect(job.archiveSubjects?.map(source => source.subject)).toEqual([original.subject]);
+    db.run(`UPDATE tasks SET metadata='{"humanReview":{"status":"approved"}}' WHERE id='task-review'`);
+    expect((await app.request(`/inbox/catch-up/${job.id}/apply`, { method: "POST" })).status).toBe(409);
+    expect((await inbox.list("new")).map(mail => mail.id)).toEqual([original.id]);
+    expect(await inbox.list("archive")).toHaveLength(0);
+  } finally { db.close(); }
 });
 test("Apply leaves uncertain originals byte-for-byte untouched and links retained evidence in inbox", async () => {
   await message("Confident source");
