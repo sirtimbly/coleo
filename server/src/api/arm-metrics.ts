@@ -73,6 +73,43 @@ export function recordMetricSnapshot(
   }
 }
 
+function completedMessageUsage(eventType: string, data: Record<string, unknown>, timestamp: string) {
+  if (eventType === "message.updated") {
+    const info = asRecord(data.info);
+    if (info?.role !== "assistant" || !asRecord(info.time)?.completed) return null;
+    return info;
+  }
+  if (eventType !== "message.part.updated") return null;
+  const part = asRecord(data.part);
+  // The V2 adapter emits one step-finish per assistant message, with no part ID.
+  // V1 has individually identified parts; its authoritative totals arrive on message.updated.
+  if (part?.type !== "step-finish" || part.id != null) return null;
+  return {
+    id: part.messageID, sessionID: part.sessionID, tokens: part.tokens, cost: part.cost,
+    time: { completed: data._timestamp ?? timestamp },
+  } satisfies Record<string, unknown>;
+}
+
+function recordSessionUsage(db: Database, armId: string, data: Record<string, unknown>): void {
+  if (typeof data.sessionID !== "string") return;
+  const tokens = asRecord(data.tokens);
+  const cache = asRecord(tokens?.cache);
+  const amounts = [tokens?.input, tokens?.output, tokens?.reasoning ?? 0, cache?.read ?? 0, cache?.write ?? 0];
+  const valid = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+  const total = amounts.every(valid) ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
+  const cost = valid(data.cost) ? data.cost : null;
+  if (total === null && cost === null) return;
+  // Replays and the two event delivery paths may deliver a checkpoint more than once.
+  db.run(`INSERT INTO arm_session_usage (arm_id, session_id, tokens, cost, token_breakdown)
+    SELECT id, session_id, ?, ?, ? FROM arms WHERE id = ? AND session_id = ?
+    ON CONFLICT (arm_id, session_id) DO UPDATE SET
+      token_breakdown = CASE WHEN excluded.tokens >= COALESCE(tokens, -1)
+        THEN excluded.token_breakdown ELSE token_breakdown END,
+      tokens = CASE WHEN excluded.tokens > COALESCE(tokens, -1) THEN excluded.tokens ELSE tokens END,
+      cost = CASE WHEN excluded.cost > COALESCE(cost, -1) THEN excluded.cost ELSE cost END`,
+    [total, cost, total === null ? null : JSON.stringify(amounts), armId, data.sessionID]);
+}
+
 export function recordMessageMetrics(
   db: Database,
   armId: string,
@@ -80,9 +117,12 @@ export function recordMessageMetrics(
   data: Record<string, unknown>,
   timestamp = new Date().toISOString(),
 ): void {
-  if (eventType !== "message.updated") return;
-  const info = asRecord(data.info);
-  if (!info || info.role !== "assistant") return;
+  if (eventType === "session.usage.updated") {
+    recordSessionUsage(db, armId, data);
+    return;
+  }
+  const info: Record<string, unknown> | null = completedMessageUsage(eventType, data, timestamp);
+  if (!info) return;
   const messageId = typeof info.id === "string" ? info.id : null;
   const time = asRecord(info.time);
   if (!messageId || !time?.completed) return;

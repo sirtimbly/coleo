@@ -68,6 +68,7 @@ import { presentInboxItem } from "@/adaptive-cards/presenters";
 import { ArmActivityChart } from "@/components/ArmActivityChart";
 import { ArmContextUsageChart } from "@/components/ArmContextUsageChart";
 import { ArmCostUsageChart } from "@/components/ArmCostUsageChart";
+import { ArmTaskEfficiencyPanel } from "./arm-task-efficiency-panel";
 import {
 	WorkbenchEmptyState,
 	WorkbenchHeader,
@@ -98,12 +99,21 @@ function compactJsonObject(
 	return result;
 }
 
+function reportedUsage(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+interface ArmLaunchUsage {
+	armId: string;
+	tokens: number | null;
+	cost: number | null;
+	estimate?: { amount: number; model: string; pricedAt: string };
+}
+
 interface ArmHistoryState {
 	activities: ActivityItem[];
 	todos: ArmTodo[];
 	currentText: string;
-	totalCost: number;
-	totalTokens: { input: number; output: number };
 	sessionStatus: string;
 	lastUpdated: number;
 }
@@ -498,11 +508,7 @@ export function ArmViewerPage() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [currentText, setCurrentText] = useState<string>("");
-	const [totalCost, setTotalCost] = useState<number>(0);
-	const [totalTokens, setTotalTokens] = useState<{
-		input: number;
-		output: number;
-	}>({ input: 0, output: 0 });
+	const [launchUsage, setLaunchUsage] = useState<ArmLaunchUsage | null>(null);
 	const [panelWidth, setPanelWidth] = useState(400);
 	const [isResizing, setIsResizing] = useState(false);
 	const [viewerExpanded, setViewerExpanded] = useState(false);
@@ -759,18 +765,6 @@ export function ArmViewerPage() {
 					? previous
 					: nextMessages;
 			});
-			if (nextMessages.length > 0 && !res.truncated) {
-				let input = 0;
-				let output = 0;
-				let cost = 0;
-				for (const message of nextMessages) {
-					input += message.info.tokens?.input || 0;
-					output += message.info.tokens?.output || 0;
-					cost += message.info.cost || 0;
-				}
-				setTotalTokens({ input, output });
-				setTotalCost(cost);
-			}
 			setLogsLoadedArmId(armId);
 			setLogsTruncated(res.truncated === true);
 			setLogsError(res.error || null);
@@ -938,16 +932,6 @@ export function ArmViewerPage() {
 							};
 							reason?: string;
 						};
-
-						if (!options?.historical && stepPart.cost) {
-							setTotalCost((prev) => prev + stepPart.cost!);
-						}
-						if (!options?.historical && stepPart.tokens) {
-							setTotalTokens((prev) => ({
-								input: prev.input + stepPart.tokens!.input,
-								output: prev.output + stepPart.tokens!.output,
-							}));
-						}
 
 						recordActivity(eventActivityId("step"), {
 							type: "step",
@@ -1220,8 +1204,6 @@ export function ArmViewerPage() {
 				// Don't restore todos from cache - always fetch fresh to prevent cross-arm contamination
 				setTodos([]);
 				setCurrentText(saved.currentText);
-				setTotalCost(saved.totalCost);
-				setTotalTokens(saved.totalTokens);
 				setSessionStatus(saved.sessionStatus);
 			} else {
 				// No saved history - start fresh
@@ -1229,8 +1211,6 @@ export function ArmViewerPage() {
 				setTodos([]);
 				setSessionStatus("unknown");
 				setCurrentText("");
-				setTotalCost(0);
-				setTotalTokens({ input: 0, output: 0 });
 			}
 			// Always fetch fresh runtime data for the selected arm.
 			void loadTodos(selectedArmId);
@@ -1247,6 +1227,33 @@ export function ArmViewerPage() {
 			setLogsTruncated(false);
 		}
 	}, [loadAnalysis, loadEvents, loadMessages, loadSessionState, selectedArmId]);
+
+	useEffect(() => {
+		if (!selectedArmId || activeOverview !== "status") return;
+		let cancelled = false;
+		let timer: ReturnType<typeof setTimeout>;
+		const refresh = async () => {
+			try {
+				const usage = await api.getArmLaunchUsage(selectedArmId);
+				if (cancelled) return;
+				setLaunchUsage(previous => {
+					const last = previous?.armId === selectedArmId ? previous : null;
+					return {
+						armId: selectedArmId,
+						tokens: reportedUsage(usage.tokens) ?? last?.tokens ?? null,
+						cost: reportedUsage(usage.cost) ?? last?.cost ?? null,
+						estimate: reportedUsage(usage.cost) === null ? last?.estimate : usage.estimate,
+					};
+				});
+			} catch {
+				// Keep the last reading while the API is unavailable.
+			} finally {
+				if (!cancelled) timer = setTimeout(refresh, 3_000);
+			}
+		};
+		void refresh();
+		return () => { cancelled = true; clearTimeout(timer); };
+	}, [activeOverview, selectedArmId]);
 
 	// Refresh text logs while viewing the Logs tab
 	useEffect(() => {
@@ -1278,8 +1285,6 @@ export function ArmViewerPage() {
 					activities: activities.slice(-MAX_HISTORY_ITEMS),
 					todos: [],
 					currentText,
-					totalCost,
-					totalTokens,
 					sessionStatus,
 					lastUpdated: Date.now(),
 				};
@@ -1297,8 +1302,6 @@ export function ArmViewerPage() {
 		currentText,
 		selectedArmId,
 		sessionStatus,
-		totalCost,
-		totalTokens,
 	]);
 
 	// Handle panel resizing
@@ -1385,8 +1388,6 @@ export function ArmViewerPage() {
 			setActivities([]);
 			setTodos([]);
 			setCurrentText("");
-			setTotalCost(0);
-			setTotalTokens({ input: 0, output: 0 });
 			setSessionStatus("unknown");
 		}
 	}, [selectedArmId]);
@@ -1496,8 +1497,7 @@ export function ArmViewerPage() {
 					connected={connected}
 					sessionStatus={sessionStatus}
 					error={error}
-					totalCost={totalCost}
-					totalTokens={totalTokens}
+					usage={launchUsage?.armId === selectedArmId ? launchUsage : null}
 					activities={activities}
 					currentText={currentText}
 					messages={messages}
@@ -1628,8 +1628,7 @@ export function ArmViewerPage() {
 					connected={connected}
 					sessionStatus={sessionStatus}
 					error={error}
-					totalCost={totalCost}
-					totalTokens={totalTokens}
+					usage={launchUsage?.armId === selectedArmId ? launchUsage : null}
 					activities={activities}
 					currentText={currentText}
 					messages={messages}
@@ -1775,8 +1774,7 @@ function ArmViewerConsole({
 	connected,
 	sessionStatus,
 	error,
-	totalCost,
-	totalTokens,
+	usage,
 	activities,
 	currentText,
 	messages,
@@ -1812,8 +1810,7 @@ function ArmViewerConsole({
 	connected: boolean;
 	sessionStatus: string;
 	error: string | null;
-	totalCost: number;
-	totalTokens: { input: number; output: number };
+	usage: ArmLaunchUsage | null;
 	activities: ActivityItem[];
 	currentText: string;
 	messages: ArmMessage[];
@@ -1855,7 +1852,6 @@ function ArmViewerConsole({
 	const analysisState = hasEventTelemetry
 		? (analysis?.analysis.state.replaceAll("_", " ") ?? null)
 		: null;
-	const totalTokenCount = totalTokens.input + totalTokens.output;
 	const focusedBrainActivities = activities.filter((activity) => {
 		const category = getBrainActivityCategory(activity);
 		return category !== null && messageLogPreferences.brainActivity[category];
@@ -2135,20 +2131,24 @@ function ArmViewerConsole({
 							<ViewerSummaryFact
 								label="Tokens"
 								value={
-									totalTokenCount > 0
-										? formatCompactNumber(totalTokenCount)
+									usage?.tokens != null
+										? usage.tokens.toLocaleString("en-US")
 										: "—"
 								}
-								detail="Session usage"
+								detail="Since launch"
 							/>
 							<ViewerSummaryFact
 								label="Cost"
-								value={totalCost > 0 ? `$${totalCost.toFixed(4)}` : "—"}
-								detail="Reported total"
+								value={usage?.estimate ? `$${usage.estimate.amount.toFixed(2)}*` :
+									usage?.cost != null ? `$${usage.cost.toFixed(2)}` : "—"}
+								detail={usage?.estimate ? "* API estimate · $0 billed" : "Since launch"}
+								title={usage?.estimate && `Since launch at OpenRouter’s API rates for ${usage.estimate.model} ` +
+									`(${usage.estimate.pricedAt.slice(0, 10)}). Subscription reported $0.`}
 							/>
 						</dl>
 					</div>
 
+					<ArmTaskEfficiencyPanel key={arm.id} armId={arm.id} />
 					<ArmAnalysisPanel
 						analysis={analysis}
 						loading={analysisLoading}
@@ -2315,13 +2315,15 @@ function ViewerSummaryFact({
 	label,
 	value,
 	detail,
+	title,
 }: {
 	label: string;
 	value: string;
 	detail: string;
+	title?: string;
 }) {
 	return (
-		<div className="min-w-0 bg-surface px-3 py-2">
+		<div className="min-w-0 bg-surface px-3 py-2" title={title}>
 			<dt className="text-[0.58rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
 				{label}
 			</dt>

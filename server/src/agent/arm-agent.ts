@@ -5,10 +5,10 @@
  * Communicates via NATS for commands and events.
  */
 
-import { homedir, hostname } from 'os';
+import { hostname } from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { chmod, mkdir, readFile, rename, writeFile } from 'fs/promises';
+import { chmod, mkdir, rename, writeFile } from 'fs/promises';
 import { dirname, join, resolve } from 'path';
 import { VERSION, NATS_SCHEMA_VERSION } from '../version';
 import { 
@@ -36,6 +36,7 @@ import {
   type ArmEventCallback,
 } from '../harness';
 import { truncateLargeFields } from '../harness/event-stream';
+import { credentialMethod, getOpenCodeAuthFilePath, readOpenCodeAuth } from '../harness/opencode-auth';
 import { verifySpawnModel } from '../harness/model-preflight';
 import { ModelCheckError } from '../harness/model-check-error';
 import { LocalRepositoryOnboarding } from '../onboarding/local';
@@ -75,21 +76,6 @@ function humanizeIdentifier(value: string): string {
     .join(' ');
 }
 
-function getOpenCodeAuthFilePath(): string {
-  return join(process.env.HOME || homedir(), '.local', 'share', 'opencode', 'auth.json');
-}
-
-async function readOpenCodeAuth(): Promise<Record<string, unknown>> {
-  try {
-    const parsed = JSON.parse(await readFile(getOpenCodeAuthFilePath(), 'utf8')) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : {};
-  } catch {
-    return {};
-  }
-}
-
 async function listOpenCodeProviders(): Promise<OpenCodeProvidersResponse> {
   const [{ stdout }, auth, openRouterCatalog] = await Promise.all([
     execFileAsync('opencode', ['models'], { env: process.env, maxBuffer: 1024 * 1024 * 8 }),
@@ -126,11 +112,11 @@ async function listOpenCodeProviders(): Promise<OpenCodeProvidersResponse> {
         Object.hasOwn(auth, providerId) ||
         (API_KEY_PROVIDER_IDS.has(providerId) &&
           Boolean(process.env[API_KEY_PROVIDER_ENV[providerId as keyof typeof API_KEY_PROVIDER_ENV]]?.trim())),
-      authMethod: API_KEY_PROVIDER_IDS.has(providerId)
+      authMethod: credentialMethod(auth[providerId]) ?? (API_KEY_PROVIDER_IDS.has(providerId)
         ? 'api-key' as const
         : providerId === 'github-copilot'
           ? 'oauth' as const
-          : 'external' as const,
+          : 'external' as const),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 

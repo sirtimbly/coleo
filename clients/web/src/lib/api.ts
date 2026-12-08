@@ -2,6 +2,7 @@ import type { HostInput, HostRecord, ServiceSettings, ServiceState } from "../..
 import { isSessionActive } from './session-heartbeat';
 import { ApiRequestError } from './workspace-startup';
 import type { FleetVersions } from "../../../../server/src/shared/version-compatibility";
+import type { ArmTaskEfficiency } from "../../../../server/src/shared/arm-task-efficiency";
 /**
  * API Client for Coleo Observatory.
  *
@@ -587,6 +588,22 @@ class ApiClient {
       truncated?: boolean;
       error?: string;
     }>(`/arms/${encodeURIComponent(id)}/messages?limit=${limit}`);
+  }
+
+  async getArmLaunchUsage(id: string) {
+    return this.request<{
+      tokens: number | null;
+      cost: number | null;
+      estimate?: { amount: number; model: string; source: "openrouter"; pricedAt: string };
+    }>(
+      `/arms/${encodeURIComponent(id)}/launch-usage`,
+    );
+  }
+
+  async getArmTaskEfficiency(id: string) {
+    return this.request<ArmTaskEfficiency>(
+      `/arms/${encodeURIComponent(id)}/task-efficiency`,
+    );
   }
 
   async getArmState(id: string) {
