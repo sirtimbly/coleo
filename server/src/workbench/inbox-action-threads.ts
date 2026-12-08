@@ -6,6 +6,9 @@ export interface InboxActionThread {
   context: string;
   action: string;
   sourceIds: string[];
+  relatedTaskIds?: string[];
+  replySourceId?: string;
+  kind?: "decision" | "stale_claim" | "bug" | "operator_recovery" | "coleo_runtime" | "other";
   updatedAt: string;
 }
 
@@ -28,4 +31,16 @@ export interface InboxActionThreads {
   threads: InboxActionThread[];
   sources: InboxActionSource[];
   needsReview: Array<{ sourceId: string; reason: string }>;
+}
+
+export interface InboxBlocker {
+  id: string;
+  mailThreadId?: string | null;
+  subject: string;
+  reason: string;
+  kind: "planning" | "approval" | "blocked";
+  priority: string;
+  waitingSince: string;
+  version: string;
+  dependents: number;
 }

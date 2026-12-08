@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { loadConfig } from "../config";
-import { resolveBrainModelConfig } from "./model-config";
+import { requestBrainCompletion } from "./model-completion";
+import { canUseBrainModel, resolveBrainModelConfig } from "./model-config";
 import type { BrainModelConfig } from "./model-config";
 
 // Count UTF-8 bytes, not characters/4: a deliberately conservative token bound,
@@ -45,7 +46,7 @@ async function requestWithBackoff(request: typeof fetch, url: string, init: Requ
 
 /** Uses the configured Brain reasoning model and credentials, never a silent cheap-model fallback. */
 export function createCatchupModel(options: { config?: BrainModelConfig; request?: typeof fetch;
-  maxInputBytes?: number;
+  directory?: string; maxInputBytes?: number;
   maxCompletionTokens?: number;
   onUsage?: (usage: { model: string; inputTokens: number; outputTokens: number }) => void } = {}): CatchupModel {
   const maxInputBytes = options.maxInputBytes ?? CATCHUP_INPUT_BYTES;
@@ -58,19 +59,16 @@ export function createCatchupModel(options: { config?: BrainModelConfig; request
   }
   let configuration: Promise<BrainModelConfig> | undefined = options.config ? Promise.resolve(options.config) : undefined;
   return async (task, input, responseSchema) => {
-    const config = await (configuration ??= loadConfig().then(config => resolveBrainModelConfig(config.brain)));
-    if (!config.apiKey) throw new Error("Configure the Brain model API key in Settings before using Catch me up.");
-    if (config.provider !== "openai") throw new Error(`Catch me up currently requires the Brain's OpenAI-compatible provider (configured: ${config.provider}).`);
+    const config = await (configuration ??= loadConfig(options.directory).then(config => resolveBrainModelConfig(config.brain)));
     const content = JSON.stringify({ task, input });
     if (Buffer.byteLength(content) > maxInputBytes) throw new Error("Catch-up context budget exceeded; originals have not been changed.");
-    const response = await requestWithBackoff(options.request ?? fetch, `${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ model: config.model, response_format: responseSchema
-        ? { type: "json_schema", json_schema: { name: "inbox_catchup", strict: true, schema: z.toJSONSchema(responseSchema) } }
-        : { type: "json_object" },
-        max_completion_tokens: maxCompletionTokens, messages: [{ role: "system", content: SYSTEM }, { role: "user", content }] }),
-    }, AbortSignal.timeout(120_000));
+    if (!canUseBrainModel(config)) throw new Error("Configure the Brain model API key in Settings before using Catch me up.");
+    if (config.provider !== "openai" && config.provider !== "codex-cli") throw new Error(`Unsupported Brain provider for Catch me up: ${config.provider}.`);
+    const signal = AbortSignal.timeout(120_000);
+    const response = await requestBrainCompletion(config, {
+      system: SYSTEM, user: content, maxCompletionTokens, json: true,
+      schema: responseSchema ? { name: "inbox_catchup", schema: z.toJSONSchema(responseSchema) } : undefined,
+    }, { signal, fetchFn: (url, init) => requestWithBackoff(options.request ?? fetch, url, init, signal) });
     if (!response.ok) {
       const advice = response.status === 429 ? "The provider is rate-limiting requests; try again shortly."
         : response.status === 503 ? "The provider is temporarily unavailable; try again shortly."
@@ -83,7 +81,11 @@ export function createCatchupModel(options: { config?: BrainModelConfig; request
     if (usage.success) options.onUsage?.({ model: payload.model ?? config.model, inputTokens: usage.data.prompt_tokens, outputTokens: usage.data.completion_tokens });
     const answer = payload.choices[0];
     if (!answer || answer.finish_reason === "length" || !answer.message.content) throw new InvalidCatchupOutput("Brain returned an incomplete catch-up response; no messages were archived.");
-    try { return JSON.parse(answer.message.content); }
-    catch { throw new InvalidCatchupOutput("Brain returned invalid catch-up JSON; no messages were archived."); }
+    return parseAnswer(answer.message.content);
   };
+}
+
+function parseAnswer(answer: string): unknown {
+  try { return JSON.parse(answer); }
+  catch { throw new InvalidCatchupOutput("Brain returned invalid catch-up JSON; no messages were archived."); }
 }

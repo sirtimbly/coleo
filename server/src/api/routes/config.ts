@@ -26,7 +26,7 @@ import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { readdir, readFile, writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { existsSync } from "fs";
-import { listBrainModels, resolveBrainModelConfig } from "../../brain/model-config";
+import { listBrainModels, resolveBrainModelConfig, resolveBrainTransport } from "../../brain/model-config";
 
 interface ConfigContext {
   Variables: {
@@ -46,10 +46,18 @@ function sanitizeConfig(config: ColeoConfig): ColeoConfig {
 
 function brainConfigResponse(config: ColeoConfig) {
   const { apiKey, ...brain } = config.brain;
+  const modelProvider = resolveBrainTransport(brain);
+  const providerOverride = process.env.COLEO_BRAIN_MODEL_PROVIDER ? "COLEO_BRAIN_MODEL_PROVIDER"
+    : process.env.COLEO_INBOX_MODEL_PROVIDER ? "COLEO_INBOX_MODEL_PROVIDER" : undefined;
   return {
     ...brain,
     swarmEvaluationMode: brain.swarmEvaluationMode ?? "off",
     swarmWindowPolls: brain.swarmWindowPolls ?? 10,
+    modelProvider,
+    providerOverride,
+    codexModel: modelProvider === "codex-cli" ? resolveBrainModelConfig(config.brain).model : undefined,
+    inboxModelProvider: modelProvider,
+    inboxProviderFromEnv: Boolean(providerOverride),
     apiKeyConfigured: Boolean(apiKey),
   };
 }
@@ -201,7 +209,13 @@ export function createConfigRoutes() {
   app.patch("/brain", async (c) => {
     let stage = "save configuration";
     try {
-      const updates = await c.req.json<Partial<ColeoConfig["brain"]>>();
+      const { inboxModelProvider, ...updates } = await c.req.json<Partial<ColeoConfig["brain"]> & {
+        inboxModelProvider?: ColeoConfig["brain"]["modelProvider"];
+      }>();
+      if (updates.modelProvider === undefined && inboxModelProvider !== undefined) updates.modelProvider = inboxModelProvider;
+      if (updates.modelProvider !== undefined && !["api", "codex-cli"].includes(updates.modelProvider)) {
+        throw HttpError.badRequest("Brain model provider must be api or codex-cli.");
+      }
       try { validateResponsibilitySettings(updates); } catch (error) { throw HttpError.badRequest(String(error)); }
       if (updates.swarmEvaluationMode !== undefined && !["off", "shadow", "execute"].includes(updates.swarmEvaluationMode)) {
         throw HttpError.badRequest("Swarm evaluation mode must be off, shadow, or execute");
@@ -211,7 +225,7 @@ export function createConfigRoutes() {
         throw HttpError.badRequest("Swarm window must be an integer from 1 to 100 polls");
       }
       const config = await updateConfig({ brain: updates as ColeoConfig["brain"] });
-      if ("provider" in updates || "model" in updates || "apiKey" in updates) {
+      if ("modelProvider" in updates || "provider" in updates || "model" in updates || "apiKey" in updates) {
         stage = "refresh model health status after saving configuration";
         c.get("db").run("DELETE FROM infrastructure_health WHERE component = 'brain_model_api'");
       }

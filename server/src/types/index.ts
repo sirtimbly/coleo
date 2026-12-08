@@ -404,6 +404,7 @@ export interface ColeoConfig {
 		swarmWindowPolls?: number;
 		responsibilityEnabled?: import("../brain/responsibilities").BrainResponsibilitySettings["responsibilityEnabled"];
 		swarmActionModes?: import("../brain/responsibilities").BrainResponsibilitySettings["swarmActionModes"];
+		modelProvider?: "api" | "codex-cli";
 		provider: string;
 		model: string;
 		apiKey: string;

@@ -37,7 +37,7 @@ its unread originals in the inbox on Apply.
 Subjects containing `infrastructure health issues detected` (case insensitive)
 use the stable `coleo:infrastructure-health` thread in the mail projection.
 Catch-up excludes those messages from both models, combines them into one
-health-review action, and archives their unread originals only on Apply. This
+health-review action, and offers surplus notices for archive on Apply. This
 grouping does not assert that a historical failure is still occurring or fixed.
 
 Progress reports discovery and reconciliation batch counts. Private job
@@ -61,12 +61,12 @@ The Inbox now opens on **Action threads**, with **Raw messages** as a reversible
 display toggle. This derived view does not write summary mail, mark originals
 read, or archive them. The older review/Apply flow remains available from raw mail.
 
-Brain polls enqueue a non-blocking API-owned refresh. While the Inbox is visible,
-its five-second polling also requests freshness checks. Requests coalesce into
-one worker per runtime, with a 15-second minimum interval and 60-second failure
-backoff. The existing cross-process catch-up lock serializes analysis and Apply.
-This is eventually updated, not a transactional live stream: the UI displays the
-snapshot's check time and retains the previous snapshot while updating or failing.
+Brain polls and inbox reads do not run model analysis. The web client polls the saved snapshot and live
+blockers. **Analyze mail with AI** starts one paid analysis. Concurrent requests share the active run.
+A failure requires a new operator request. A first run can analyze the full mailbox, including archived mail.
+Index writers share a cross-process lock. Manual review and Apply have a separate
+mailbox lock, so either can proceed while the index is being prepared.
+This is eventually updated, not a transactional live stream: the UI retains the previous snapshot while updating or failing.
 
 `inbox-action-threads/index.json` stores stable catalogue identities, canonical
 thread mappings, message/fact fingerprints, validated model answers and summaries.
@@ -90,3 +90,45 @@ excluded to avoid a feedback loop. Thread reduction always uses original message
 chronology, including explicit closure and reopening. Archived-only threads appear
 in history; ambiguous/uncovered inbox messages remain accessible under originals
 needing review. Source previews are read-only and resolve current mailbox locations.
+
+## Decision inbox
+
+The web inbox loads current planning gates, pending task approvals, and human-blocked
+tasks directly from SQLite while mail analysis runs. Current blockers lead the
+queue. Priority, recorded downstream dependencies and waiting time order those
+items. Confirmed mail decisions follow, then conflicting evidence. Mail about
+Coleo runtime defects and infrastructure health appears under Coleo runtime reports. Each item
+expands to its response, context and original messages. Before classification finishes, task rows can load their
+mail conversation on demand from inbox, archive or sent. Long blocker notes surface an explicitly labeled
+owner decision above the response controls and keep the full investigation available underneath. Ordinary uncertainty
+about archival confidence is separate from a request for clarification.
+
+Matching uses exact entity references, same-batch and cross-batch comparisons,
+and cluster-level identity checks. A bounded lexical shortlist helps evaluate large
+live decision catalogues. Short replies with insufficient signal retain broad
+coverage. Human responses to blockers become task comments and current task facts.
+A shared decision can resume operator-selected tasks. Each transition checks its
+own task revision and records the response atomically. Pending work approvals go
+through the Brain's existing approval/finalization flow.
+
+New manual reviews use archive policy 3. Apply retains at least one unread original
+per open decision and creates zero summary emails. Existing policy-2 reviews
+honor the delivery and archive choices already shown to the operator. Both analysis
+paths exclude generated catch-up mail from evidence.
+
+## Use a local Codex subscription
+
+Under **Brain → Overview & models → Configuration → Edit**, set **Brain model provider**
+to **Local Codex CLI (ChatGPT subscription)**. Prepare plan, plan readiness checks,
+task preparation, inbox analysis, and background Brain reasoning use this setting.
+Run `codex login status` as the OS user running the API and Brain. Both processes
+need `codex` on PATH. Each request runs in a temporary directory with a read-only
+sandbox. Set `COLEO_BRAIN_CODEX_MODEL` to override the CLI's default model.
+
+For a server override, set `COLEO_BRAIN_MODEL_PROVIDER=codex-cli` in the API and
+Brain environments. The default value, `api`, uses the metered Brain model.
+The saved project preference is `[brain].model_provider` in config.toml.
+Existing `inbox_model_provider`, `COLEO_INBOX_MODEL_PROVIDER`, and
+`COLEO_INBOX_CODEX_MODEL` settings apply to the same Brain operations.
+Codex login and usage-limit failures stay on the selected provider.
+Arm execution, embeddings, and JEV evaluation use their own provider settings.

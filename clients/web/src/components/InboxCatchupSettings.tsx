@@ -39,7 +39,7 @@ export function InboxCatchupSettings(): React.JSX.Element {
         </fieldset>
         <p id={`${id}-help`} className="max-w-prose text-sm text-muted-foreground">
           Defaults: 100,000 bytes and 64 parts. A batch ends at either limit; long messages have multiple parts.
-          Bytes are not tokens. Leave room in your Brain model’s context window for instructions and up to 16,384 output tokens.
+          Leave room in the model’s context window for instructions and output. API calls allow up to 16,384 output tokens. Codex CLI manages its own output limit.
           Larger batches may be slower or exceed smaller models’ limits. Applies to the next review, without a restart.
         </p>
         <button type="submit" disabled={busy} className={buttonClass}>{busy ? 'Saving…' : 'Save catch-up settings'}</button>

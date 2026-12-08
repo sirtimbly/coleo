@@ -3,6 +3,8 @@
 import { readFile } from "fs/promises";
 
 import { ArmOutputProcessor } from "../brain/arm-output-processor";
+import { canUseBrainModel, resolveBrainModelConfig } from "../brain/model-config";
+import { loadConfig } from "../config";
 import { BrainTemplateManager } from "../brain/template-manager";
 
 interface CliOptions {
@@ -203,12 +205,8 @@ async function main(): Promise<void> {
 		? inputText
 		: `Assistant message 1 (${timestampIso}):\n${inputText}`;
 
-	const processor = new ArmOutputProcessor((msg) => logs.push(msg));
-	const processorInternal = processor as unknown as {
-		model: string;
-		baseUrl: string;
-		apiKey: string;
-	};
+	const config = resolveBrainModelConfig((await loadConfig(options.coleoDir)).brain);
+	const processor = new ArmOutputProcessor((msg) => logs.push(msg), config);
 
 	const decision = await processor.processOutput(
 		options.armId,
@@ -219,10 +217,10 @@ async function main(): Promise<void> {
 
 	const result = {
 		config: {
-			model: processorInternal.model,
-			baseUrl: processorInternal.baseUrl,
-			hasApiKey: Boolean(processorInternal.apiKey),
-			mode: processorInternal.apiKey ? "llm" : "fallback",
+			model: config.model,
+			baseUrl: config.baseUrl,
+			hasApiKey: Boolean(config.apiKey),
+			mode: canUseBrainModel(config) ? "llm" : "fallback",
 		},
 		input: {
 			armId: options.armId,

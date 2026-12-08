@@ -1,11 +1,14 @@
 import type { WorkspaceAccess, WorkspaceTextFile } from "../workspace";
 import { getColeoDir, loadConfig } from "../config";
-import { resolveBrainModelConfig } from "../brain/model-config";
+import { canUseBrainModel, resolveBrainModelConfig } from "../brain/model-config";
+import { CodexCliError } from "../brain/codex-cli";
+import { requestBrainCompletion } from "../brain/model-completion";
 import {
 	BrainModelAccessError,
 	detectBrainModelAccessIssue,
 	type BrainModelAccessIssue,
 } from "../brain/model-access";
+import { findUnplannedPhases, insertPhaseDeliverables, phaseDeliverablesSchema } from "./phase-deliverables";
 import { BrainTemplateManager } from "../brain/template-manager";
 
 export const CANONICAL_PLAN_PATH = ".project/plan.md";
@@ -375,9 +378,8 @@ async function evaluateConfiguredPlan(
 	templates?: BrainTemplateManager,
 	validationOnly = false,
 ): Promise<PlanFormatterResult> {
-	const config = resolveBrainModelConfig((await loadConfig()).brain);
-	const apiKey = config.apiKey.trim();
-	if (!apiKey) {
+	const config = resolveBrainModelConfig((await loadConfig(templates?.coleoDir)).brain);
+	if (!canUseBrainModel(config)) {
 		if (validationOnly || guidance?.trim()) {
 			throw new Error("Configure a Brain model API key before regenerating tasks");
 		}
@@ -388,8 +390,7 @@ async function evaluateConfiguredPlan(
 		};
 	}
 
-	const baseUrl = config.baseUrl.replace(/\/$/, "");
-	const model = config.model;
+	const model = config.model || "Codex CLI default";
 	const completionTokenBudget = validationOnly ? 4_000 : Math.min(
 		64_000,
 		Math.max(8_000, Math.ceil(content.length / 3) + 4_000),
@@ -406,34 +407,27 @@ async function evaluateConfiguredPlan(
 			guidance,
 			workspaceContext,
 		);
+		const unplanned = validationOnly || guidance?.trim() ? [] : findUnplannedPhases(content);
+		if (unplanned.length) {
+			prompt.system += "\nFor this partially completed plan Coleo preserves the Markdown and inserts your proposed tasks. "
+				+ "Return JSON with a phases array in the supplied order. Each entry must contain the exact heading "
+				+ "and a tasks array of concrete, dependency-ordered, single-line task titles. "
+				+ "Use the complete plan for scope and prerequisites. Treat checked items as completed. "
+				+ "Return at least one deliverable for each requested phase.";
+			prompt.user += "\n\nPhase headings to fill, in order:\n" + JSON.stringify(unplanned.map(phase => phase.heading));
+		}
 		if (validationOnly) {
 			prompt.system = await (templates || new BrainTemplateManager(getColeoDir(), () => {}))
 				.renderTemplate("plan-readiness-system-prompt.jinja");
 		}
 		requestSignal = AbortSignal.timeout(timeoutMs);
-		const response = await fetch(`${baseUrl}/chat/completions`, {
-			method: "POST",
-			signal: requestSignal,
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: `Bearer ${apiKey}`,
-			},
-			body: JSON.stringify({
-				model,
-				messages: [
-					{
-						role: "system",
-						content: prompt.system,
-					},
-					{
-						role: "user",
-						content: prompt.user,
-					},
-				],
-				max_completion_tokens: completionTokenBudget,
-				...(validationOnly ? { response_format: { type: "json_object" } } : {}),
-			}),
-		});
+		const response = await requestBrainCompletion(config, {
+			system: prompt.system,
+			user: prompt.user,
+			maxCompletionTokens: completionTokenBudget,
+			json: validationOnly,
+			schema: unplanned.length ? phaseDeliverablesSchema : undefined,
+		}, { signal: requestSignal });
 		if (!response.ok) {
 			const rawBody = (await response.text()).trim();
 			const modelIssue = detectBrainModelAccessIssue(
@@ -494,11 +488,14 @@ async function evaluateConfiguredPlan(
 			if (!verdict.ready) throw new Error(`Plan validation failed: ${verdict.blockers.join("; ").slice(0, 2_000)}`);
 			return { content, mode: "ai" };
 		}
+		if (unplanned.length) {
+			return { content: insertPhaseDeliverables(content, unplanned, formatted), mode: "ai" };
+		}
 		if (!hasStructuredPlanTasks(formatted)) {
 			throw new Error("Plan formatter returned an unsupported plan structure");
 		}
 		if (!preservesPlanContext(content, formatted)) {
-			throw new Error("Plan formatter omitted source context");
+			throw new Error("Plan formatter omitted source context. The proposed rewrite was discarded because it did not retain enough of the original wording.");
 		}
 		return { content: formatted.trimEnd() + "\n", mode: "ai" };
 	} catch (error) {
@@ -506,7 +503,7 @@ async function evaluateConfiguredPlan(
 			|| (error instanceof Error && error.name === "TimeoutError");
 		const failure = timedOut
 			? new Error(`Plan formatter timed out while evaluating with ${model} (request deadline: ${Math.round(timeoutMs / 1_000)} seconds). The source plan was preserved. Retry or select a faster Brain model.`, { cause: error })
-			: error;
+			: error instanceof CodexCliError ? new Error(`Plan formatter could not use Codex CLI: ${error.message}`, { cause: error }) : error;
 		if (validationOnly || guidance?.trim()) throw failure;
 		return {
 			content: formatPlanWithoutModel(content, sourcePath),

@@ -8,6 +8,7 @@ import type { Database } from "bun:sqlite";
 import { subjectToken } from "../../nats/subject-token";
 import { HttpError } from "../middleware";
 import { broadcast } from "../websocket";
+import { createTaskComment } from "../../db/state";
 import { withTransaction } from "../../db/transactions";
 import { eventStore } from "../../nats/jetstream";
 import { generateKeyBetween } from "../../lib/fractional-indexing";
@@ -1354,6 +1355,7 @@ export function createTasksRoutes() {
 			progress?: number;
 			artifacts?: string[];
 			metadata?: Record<string, unknown>;
+			blockerDecision?: string;
 			blockedReason?: string;
 			blockedCategory?: BlockedTaskCategory;
 			blockedRecheckAt?: string | null;
@@ -1369,7 +1371,7 @@ export function createTasksRoutes() {
 		const existing = db
 			.query(
 				`SELECT id, subject, status, domain, assigned_to, source_type, source_ref, plan_line_uid,
-				        blocked_reason, blocked_category,
+				        blocked_reason, blocked_category, blocked_needs_human,
 				        blocked_at, blocked_recheck_at, blocked_review_count, metadata
 				 FROM tasks WHERE id = ?`,
 			)
@@ -1383,6 +1385,7 @@ export function createTasksRoutes() {
 				source_ref: string | null;
 				plan_line_uid: string | null;
 				blocked_reason: string | null;
+				blocked_needs_human: number;
 				blocked_category: string | null;
 				blocked_at: string | null;
 				blocked_recheck_at: string | null;
@@ -1391,6 +1394,20 @@ export function createTasksRoutes() {
 			} | null;
 		if (!existing) {
 			throw HttpError.notFound(`Task not found: ${id}`);
+		}
+		const decision = body.blockerDecision;
+		if (decision !== undefined) {
+			if (Object.keys(body).some(key => !["blockerDecision", "status", "assignedTo"].includes(key)) ||
+				(body.assignedTo !== undefined && body.assignedTo !== null)) {
+				throw HttpError.badRequest("Send task edits separately from a blocker decision.");
+			}
+			if (typeof decision !== "string" || !decision.trim() || decision.length > 8000 ||
+				body.status !== "pending" || !c.req.header("X-Coleo-Expected-Version")) {
+				throw HttpError.badRequest("A blocker decision requires a response, a task version, and a return to pending.");
+			}
+			if (existing.status !== "blocked" || !existing.blocked_needs_human) {
+				throw new HttpError(409, "This task is no longer waiting for a blocker decision.");
+			}
 		}
 		if (body.status !== undefined && !isTaskStatus(body.status)) {
 			throw HttpError.badRequest(`status must be one of: ${TASK_STATUSES.join(", ")}`);
@@ -1487,7 +1504,7 @@ export function createTasksRoutes() {
 
 			if (
 				(body.status === "draft" || body.status === "pending") &&
-				body.dependencyBlocked === undefined
+				body.dependencyBlocked === undefined && decision === undefined
 			) {
 				updates.push("dependency_blocked = 0");
 			}
@@ -1630,6 +1647,10 @@ export function createTasksRoutes() {
 			values.push(JSON.stringify(body.metadata));
 		}
 
+		if (decision !== undefined) {
+			updates.push("metadata = json_set(COALESCE(NULLIF(metadata,''),'{}'),'$.lastBlockerDecision',json(?))");
+			values.push(JSON.stringify({ reason: existing.blocked_reason, response: decision.trim(), decidedAt: now }));
+		}
 		if (updates.length === 0) {
 			throw HttpError.badRequest("No fields to update");
 		}
@@ -1640,11 +1661,24 @@ export function createTasksRoutes() {
 
 		const expectedVersion = c.req.header("X-Coleo-Expected-Version");
 		if (expectedVersion) values.push(expectedVersion);
-		const updateResult = db.run(
-			`UPDATE tasks SET ${updates.join(", ")} WHERE id = ?${expectedVersion ? " AND updated_at = ?" : ""}`,
-			values as (string | number | null)[],
-		);
-		if (expectedVersion && updateResult.changes === 0) throw new HttpError(409, "Task changed since evaluation");
+		const expectedReview = c.req.header("X-Coleo-Expected-Review");
+		const reviewCheck = expectedReview ? ` AND status='completing' AND json_extract(metadata,'$.humanReview.status')='pending'
+			AND COALESCE(json_extract(metadata,'$.humanReview.requestedAt'),updated_at)=?` : "";
+		if (expectedReview) values.push(expectedReview);
+		db.transaction(() => {
+			const result = db.run(
+				`UPDATE tasks SET ${updates.join(", ")} WHERE id = ?${expectedVersion ? " AND updated_at = ?" : ""}${reviewCheck}`,
+				values as (string | number | null)[],
+			);
+			if ((expectedVersion || expectedReview) && !result.changes) {
+				throw new HttpError(409, decision !== undefined || expectedReview
+					? "Task changed. Review the latest blocker before responding." : "Task changed since evaluation");
+			}
+			if (decision !== undefined) createTaskComment(db, {
+				id: crypto.randomUUID(), taskId: id, authorType: "human", authorId: "operator", client: "web",
+				content: `Blocker resolved: ${existing.blocked_reason ?? existing.subject}\n\nOperator decision: ${decision.trim()}`,
+			});
+		})();
 
 		let planStatusSynced: boolean | null = null;
 		const planStatus = body.status === "pending" || body.status === "completed" || body.status === "cancelled"

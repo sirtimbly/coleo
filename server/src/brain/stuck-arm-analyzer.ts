@@ -10,7 +10,8 @@ import { join } from "path";
 import nunjucks from "nunjucks";
 import type { StuckAnalysis } from "./activity-types";
 import { resolveLogFn } from "./activity-types";
-import { resolveBrainModelConfigSource } from "./model-config";
+import { canUseBrainModel, resolveBrainModelConfigSource } from "./model-config";
+import { requestBrainCompletion } from "./model-completion";
 import type { BrainModelConfigSource } from "./model-config";
 
 /**
@@ -64,8 +65,8 @@ export class StuckArmAnalyzer {
 		}
 
 		// Use LLM for deeper analysis
-		const { apiKey, baseUrl, model } = await resolveBrainModelConfigSource(this.modelConfigSource);
-		if (!apiKey) {
+		const config = await resolveBrainModelConfigSource(this.modelConfigSource);
+		if (!canUseBrainModel(config)) {
 			return this.fallbackAnalysis(recentOutput);
 		}
 
@@ -90,20 +91,10 @@ export class StuckArmAnalyzer {
 		}
 
 		try {
-			const response = await fetch(`${baseUrl}/chat/completions`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${apiKey}`,
-				},
-				body: JSON.stringify({
-					model,
-					messages: [
-						{ role: "system", content: systemPrompt },
-						{ role: "user", content: userMessage },
-					],
-					max_completion_tokens: userMessage.length + 2500,
-				}),
+			const response = await requestBrainCompletion(config, {
+				system: systemPrompt,
+				user: userMessage,
+				maxCompletionTokens: userMessage.length + 2500,
 			});
 
 			if (!response.ok) {

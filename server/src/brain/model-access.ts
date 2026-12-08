@@ -1,6 +1,9 @@
 export const OPENAI_BILLING_URL =
 	"https://platform.openai.com/settings/organization/billing/";
 
+export const BRAIN_API_CREDIT_MESSAGE =
+	"The Brain model account is out of API credits. Plan evaluation and other AI planning are blocked until credits are added.";
+
 export type BrainModelAccessIssueCode = "insufficient_credits";
 
 export interface BrainModelAccessIssue {
@@ -30,8 +33,7 @@ export function detectBrainModelAccessIssue(
 	return {
 		code: "insufficient_credits",
 		provider,
-		message:
-			"The Brain model account is out of API credits. Plan evaluation and other AI planning are blocked until credits are added.",
+		message: BRAIN_API_CREDIT_MESSAGE,
 		actionLabel: provider === "openai" ? "Add OpenAI API credits" : "Add API credits",
 		actionUrl: provider === "openai" ? OPENAI_BILLING_URL : "",
 	};

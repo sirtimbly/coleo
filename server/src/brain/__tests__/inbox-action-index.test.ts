@@ -123,3 +123,26 @@ test("reading and archiving originals does not erase thread identity or leave de
   const removed = fixture([]);
   expect((await prepareActionIndex(root, removed.input)).threads).toEqual([]);
 });
+
+test("one open decision keeps both directly linked blockers and replies to the latest request", async () => {
+  const requests = ["one", "two"].map((id, i) => ({
+    ...source(id, "Please approve the public name", i),
+    headers: { "x-coleo-type": "task-blocked-human", "x-coleo-task-id": id },
+  }));
+  const initial = fixture([requests[0]!]);
+  const first = await prepareActionIndex(root, initial.input);
+  const next = fixture(requests);
+  const refreshed = await prepareActionIndex(root, next.input);
+  expect(refreshed.threads).toHaveLength(1);
+  expect(refreshed.threads[0]).toMatchObject({ id: first.threads[0]!.id, relatedTaskIds: ["one", "two"], replySourceId: "two" });
+});
+
+test("infrastructure notices stay in runtime reports and bypass model evaluation", async () => {
+  const run = fixture([{ ...source("health"), subject: "[coleo] Infrastructure health issues detected" }]);
+  const view = await prepareActionIndex(root, run.input);
+  expect(view.threads).toHaveLength(1);
+  expect(view.threads[0]).toMatchObject({ kind: "coleo_runtime", sourceIds: ["health"] });
+  expect(view.needsReview).toEqual([]);
+  expect(run.calls()).toBe(0);
+  expect(run.judged).toHaveLength(0);
+});

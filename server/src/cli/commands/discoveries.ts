@@ -1,3 +1,5 @@
+import { canUseBrainModel, resolveBrainModelConfig } from "../../brain/model-config";
+import { loadConfig } from "../../config";
 import { Command } from "commander";
 import { join } from "path";
 import { getApiConfig, getColeoDir } from "../context";
@@ -145,17 +147,16 @@ export function registerDiscoveriesCommands(program: Command): void {
         console.log("=".repeat(60));
         console.log();
 
-        if (!process.env.OPENAI_API_KEY) {
-          console.log("WARNING: OPENAI_API_KEY not set. Using fallback summarization.\n");
-        } else {
-          console.log(`Using model: ${process.env.OPENAI_MODEL || "gpt-4o-mini"}\n`);
-        }
+        const config = resolveBrainModelConfig((await loadConfig(coleoDir)).brain);
+        console.log(canUseBrainModel(config)
+          ? `Using model: ${config.model || "Codex CLI default"}\n`
+          : "No Brain model configured. Using fallback processing.\n");
 
         const summarizer = new DiscoverySummarizer((msg) => {
           if (options.verbose) {
             console.log(`[DEBUG] ${msg}`);
           }
-        });
+        }, config);
 
         const startTime = Date.now();
         const summary = await summarizer.summarize({

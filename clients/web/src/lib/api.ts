@@ -125,6 +125,8 @@ export interface OnboardingStatus {
 }
 
 export type BrainConfigResponse = Omit<ColeoConfig['brain'], 'apiKey'> & {
+  providerOverride?: string;
+  codexModel?: string;
   apiKeyConfigured: boolean;
 };
 
@@ -527,11 +529,21 @@ class ApiClient {
   async getInboxCatchup() {
     return this.request<{ job: import('../../../../server/src/workbench/inbox-catchup').CatchupJob | null }>('/workbench/inbox/catch-up');
   }
+  async getInboxBlockers() {
+    return this.request<{ blockers: import('../../../../server/src/workbench/inbox-action-threads').InboxBlocker[] }>('/workbench/inbox/blockers');
+  }
+  async resolveInboxBlocker(id: string, version: string, decision: string) {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, { method: 'PATCH',
+      headers: { 'X-Coleo-Expected-Version': version }, body: JSON.stringify({ status: 'pending', assignedTo: null, blockerDecision: decision }) });
+  }
   async getInboxActionThreads() {
-    return this.request<import('../../../../server/src/workbench/inbox-action-threads').InboxActionThreads>('/workbench/inbox/action-threads');
+    return this.request<import('../../../../server/src/workbench/inbox-action-threads').InboxActionThreads>('/workbench/inbox/action-threads/snapshot');
+  }
+  async analyzeInboxActionThreads() {
+    return this.request<{ accepted: boolean }>('/workbench/inbox/action-threads/analyze', { method: 'POST' });
   }
   async getInboxActionSource(id: string) {
-    return this.request<{ source: { id: string; subject: string; from: string; body: string; timestamp: string; mailbox: string } }>(
+    return this.request<{ source: { id: string; subject: string; from: string; body: string; timestamp: string; mailbox: string; messageId: string; threadId?: string } }>(
       `/workbench/inbox/action-threads/sources/${encodeURIComponent(id)}`);
   }
   async getInboxCatchupSettings() {
@@ -785,6 +797,7 @@ class ApiClient {
   }
 
   async sendBrainMessage(data: {
+    taskReview?: { id: string; version: string };
     message: string;
     priority?: 'critical' | 'high' | 'normal' | 'low';
     domain?: string;

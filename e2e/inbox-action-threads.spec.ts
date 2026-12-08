@@ -4,12 +4,13 @@ import { installMockApi } from './support/fixtures';
 for (const width of [1440, 390]) test(`live action threads preserve raw mail and update at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
   await installMockApi(page);
+  await page.route('**/api/workbench/inbox/blockers', route => route.fulfill({ json: { blockers: [] } }));
   const source = { id: 'message-a', subject: 'Approve the package name', from: 'arm', mailbox: 'inbox', unread: true, timestamp: '2026-11-12T10:00:00Z' };
   let status = 'open';
   let fail = false;
   const writes: string[] = [];
   page.on('request', request => { if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method()) && /\/mail\//.test(request.url())) writes.push(request.url()); });
-  await page.route('**/api/workbench/inbox/action-threads', route => {
+  await page.route('**/api/workbench/inbox/action-threads/snapshot', route => {
     if (fail) return route.fulfill({ status: 503, json: { error: 'Provider unavailable' } });
     return route.fulfill({ json: { revision: status, status: 'ready', preparedAt: source.timestamp, checkedAt: source.timestamp,
       detail: 'Prepared', sources: [source], needsReview: [],
@@ -17,12 +18,17 @@ for (const width of [1440, 390]) test(`live action threads preserve raw mail and
         context: 'The proposed name is waiting for human approval.', action: status === 'open' ? 'Confirm the public name.' : '', updatedAt: source.timestamp }] } });
   });
   await page.route('**/api/workbench/inbox/action-threads/sources/message-a', route => route.fulfill({ json: { source: { ...source, body: 'Original: please approve this name.' } } }));
+  let analysisRequests = 0;
+  await page.route('**/api/workbench/inbox/action-threads/analyze', route => {
+    analysisRequests++;
+    return route.fulfill({ status: 202, json: { accepted: true } });
+  });
   await page.goto('/messaging');
   if (width < 640) {
     await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
     await page.getByRole('button', { name: 'Close navigation', exact: true }).click();
   }
-  await expect(page.getByRole('heading', { name: 'Approve the public name' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Approve the public name/ })).toBeVisible();
   await page.getByText('Original messages (1)', { exact: true }).click();
   await page.getByText('Approve the package name', { exact: false }).click();
   await expect(page.getByText('Original: please approve this name.', { exact: true })).toBeVisible();
@@ -32,15 +38,55 @@ for (const width of [1440, 390]) test(`live action threads preserve raw mail and
   await expect(page.getByRole('button', { name: 'Raw messages', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('region', { name: 'Current action threads' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Action threads', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Approve the public name' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Approve the public name/ })).toBeVisible();
+  expect(analysisRequests).toBe(0);
   status = 'resolved';
-  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
-  await expect(page.getByText('No open action threads in this snapshot.')).toBeVisible();
+  await page.getByRole('button', { name: 'Analyze mail with AI', exact: true }).click();
+  await expect(page.getByText('No project decisions waiting on you.')).toBeVisible();
+  expect(analysisRequests).toBe(1);
   await page.getByLabel('Include thread history').check();
   await expect(page.getByText('Resolved', { exact: true })).toBeVisible();
   fail = true;
-  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Analyze mail with AI', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Showing the last prepared snapshot');
-  await expect(page.getByRole('heading', { name: 'Approve the public name' })).toBeVisible();
+  await expect(page.getByText('Resolved', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('resolve a verified blocker before mailbox analysis finishes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installMockApi(page);
+  const request = 'The remaining work requires an owner decision: choose the registry visibility.';
+  const investigation = 'The investigation verified the existing package configuration. '.repeat(9);
+  const blocker = { id: 'task-a', kind: 'blocked', subject: 'Choose package visibility', reason: investigation + request,
+    priority: 'high', waitingSince: '2026-11-02', version: 'v1', dependents: 2 };
+  let active = true;
+  await page.route('**/api/workbench/inbox/blockers', route => route.fulfill({ json: { blockers: active ? [blocker] : [] } }));
+  await page.route('**/api/workbench/inbox/action-threads/snapshot', route => route.fulfill({ json: {
+    status: 'updating', detail: 'Checking earlier mail', threads: [], sources: [], needsReview: [] } }));
+  await page.route('**/api/mail/threads/task-a?mailbox=inbox', route => route.fulfill({ status: 404, json: { error: 'Missing' } }));
+  await page.route('**/api/mail/threads/task-a?mailbox=archive', route => route.fulfill({ json: {
+    thread: { id: 'task-a', hierarchy: { nodes: [] } },
+    messages: [{ id: 'archived', from: 'brain', subject: 'Registry request', body: 'Choose public or private.',
+      timestamp: '2026-11-02T00:00:00Z' }],
+  } }));
+  await page.route('**/api/tasks/task-a', async route => {
+    expect(route.request().method()).toBe('PATCH');
+    expect(route.request().headers()['x-coleo-expected-version']).toBe('v1');
+    expect(route.request().postDataJSON().blockerDecision).toBe('Use the private registry.');
+    active = false;
+    await route.fulfill({json: {task: {id: 'task-a',status: 'pending'}}});
+  });
+  await page.goto('/messaging');
+  await expect(page.getByText(request, { exact: true })).toBeVisible();
+  await page.getByText('Original messages', { exact: true }).click();
+  await page.getByText('Registry request', { exact: false }).click();
+  await expect(page.getByText('Choose public or private.', { exact: true })).toBeVisible();
+  await expect(page.getByText(investigation + request, { exact: true })).toBeHidden();
+  await page.getByRole('button', {name:'Resolve blocker',exact:true}).click();
+  await page.getByLabel('What decision allows this task to resume?').fill('Use the private registry.');
+  await page.getByRole('button', {name:'Record decision and resume'}).click();
+  await expect(page.getByText('Decision recorded. The task is back in the work queue.')).toBeVisible();
+  await expect(page.getByRole('heading', {name:/Choose package visibility/})).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

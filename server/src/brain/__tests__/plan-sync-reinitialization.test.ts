@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 
+import { BRAIN_API_CREDIT_MESSAGE } from "../model-access";
 import { Brain } from "../brain";
 import type { Arm, Task } from "../../types";
 import type { PlanFormatter } from "../../project-setup/service";
@@ -182,6 +183,28 @@ Choose the stack before feature implementation.
 		expect(notifications).toHaveLength(2);
 		expect(notifications[1]?.body).toContain("Problem: The plan is missing a deployable architecture");
 		expect(notifications[1]?.body).not.toContain("project plan is still in the planning-failure state");
+	});
+
+	it("resumes an unchanged plan when its saved API credit block belongs to a previous provider", async () => {
+		let calls = 0;
+		const { brain, syncPlanTasks, task } = await createPlanSyncFixture(async content => {
+			if (++calls === 1) throw new Error(BRAIN_API_CREDIT_MESSAGE);
+			return { content, mode: "ai" };
+		});
+		let storedTask = task;
+		setPlanSyncApi(brain, {
+			databaseInstanceId: async () => "db",
+			listTasks: async () => [storedTask],
+			createTask: async () => storedTask,
+			patchTask: async (_id, patch) => (storedTask = { ...storedTask, ...patch }),
+		});
+		expect(await syncPlanTasks()).toBe(false);
+		expect(await syncPlanTasks()).toBe(false);
+		expect(calls).toBe(1);
+		const root = (brain as unknown as { projectRoot: string }).projectRoot;
+		await writeFile(join(root, ".coleo/config.toml"), '[brain]\nmodel_provider = "codex-cli"\n');
+		expect(await syncPlanTasks()).toBe(true);
+		expect(calls).toBe(2);
 	});
 
 	it("retries an unchanged plan after a provider failure and sends actionable guidance", async () => {

@@ -176,6 +176,7 @@ If you are a source code arm and requirements change:
 
 ### Mailbox and Assignment Tools
 - get_my_instructions - See your assigned tasks
+- list_tasks - Browse all tasks or search their subjects, descriptions, and phases
 - claim_task - Claim a pending task by ID
 
 ### Documentation and File Watching

@@ -9,6 +9,8 @@ import { initDatabase } from "../../db";
 import { mkdir, rm, readdir, readFile } from "fs/promises";
 import { join } from "path";
 import { Database } from "bun:sqlite";
+import { Hono } from "hono";
+import { createTasksRoutes } from "../../api/routes/tasks";
 
 type JsonRpcMessage = {
   jsonrpc: "2.0";
@@ -199,7 +201,7 @@ describe("MCP Server - Stdio Integration", () => {
     }
   });
 
-  async function startServer(): Promise<JsonRpcClient> {
+  async function startServer(apiUrl = "http://127.0.0.1:65534"): Promise<JsonRpcClient> {
     const child = Bun.spawn(
       ["bun", "run", "src/cli/index.ts", "mcp", "serve"],
       {
@@ -214,7 +216,7 @@ describe("MCP Server - Stdio Integration", () => {
           COLEO_ARM_ID: armId,
           COLEO_PROJECT_ROOT: testDir,
           COLEO_NATS_URL: "nats://127.0.0.1:65535",
-          COLEO_API_URL: "http://127.0.0.1:65534",
+          COLEO_API_URL: apiUrl,
           COLEO_MCP_SQLITE_FALLBACK: "1",
         },
       }
@@ -287,6 +289,48 @@ describe("MCP Server - Stdio Integration", () => {
     expect(toolNames).toContain("claim_file");
     expect(toolNames).toContain("share_note");
     expect(toolNames).toContain("check_conflicts");
+  }, MCP_TEST_TIMEOUT_MS);
+
+  it("pages through the Brain API inventory and searches task text across statuses", async () => {
+    const db = await initDatabase(":memory:");
+    const app = new Hono<{ Variables: { db: Database } }>();
+    app.use("*", async (c, next) => { c.set("db", db); await next(); });
+    app.route("/api/tasks", createTasksRoutes());
+    const api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    try {
+      const statuses = ["draft", "pending", "claimed", "in_progress", "completing", "completed", "failed", "blocked", "cancelled"];
+      statuses.forEach((status, index) => {
+        db.run(`INSERT INTO tasks (id, subject, description, phase, status, blocked_reason)
+          VALUES (?, ?, ?, ?, ?, ?)`, [
+          `task-${index}`, index === 0 ? "R&D backlog" : "Work",
+          index === 5 ? "R&D complete" : "Details", index === 8 ? "R&D" : null, status,
+          status === "blocked" ? "Waiting for review" : null,
+        ]);
+      });
+      const rpc = client = await startServer(api.url.origin);
+      await initializeHandshake(rpc);
+      async function list(args: Record<string, unknown>) {
+        const response = await rpc.request("tools/call", { name: "list_tasks", arguments: args });
+        const result = response.result as { isError?: boolean; structuredContent: {
+          tasks: Array<{ id: string; status: string }>; total: number; nextOffset: number | null;
+        } };
+        expect(result.isError).not.toBe(true);
+        return result.structuredContent;
+      }
+
+      const first = await list({ limit: 4 });
+      expect(first.total).toBe(9);
+      expect(first.nextOffset).toBe(4);
+      const rest = await list({ offset: first.nextOffset });
+      expect(rest.nextOffset).toBeNull();
+      expect([...first.tasks, ...rest.tasks].map(task => task.status).sort()).toEqual([...statuses].sort());
+      expect((await list({ query: "r&d" })).total).toBe(3);
+      expect((await list({ query: "r&d", status: "completed" })).tasks.map(task => task.id)).toEqual(["task-5"]);
+      expect((await list({ query: "no-such-task" })).tasks).toEqual([]);
+    } finally {
+      await api.stop(true);
+      db.close();
+    }
   }, MCP_TEST_TIMEOUT_MS);
 
   it("sends status and enqueues message for the brain", async () => {

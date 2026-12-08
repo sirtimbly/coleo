@@ -12,7 +12,7 @@ export interface CatchupPlan {
   actions: CatchupAction[];
   resolvedTopics: number;
   informationalTopics: number;
-  applyPolicyVersion?: 2;
+  applyPolicyVersion?: 2 | 3;
   archiveSourceIds?: string[];
   retainedSources?: Array<{ sourceId: string; reason: string }>;
   factsFingerprint?: string;
@@ -37,4 +37,21 @@ export interface CatchupSource {
   id: string; from: string; subject: string; body: string; timestamp: string;
   unread: boolean; mailbox: "inbox" | "sent" | "archive";
   headers?: Record<string, string>;
+}
+
+/** Keep a visible original for every open action when compacting the raw mailbox. */
+export function retainActionOriginals(plan: CatchupPlan, sources: readonly CatchupSource[]): void {
+  if (plan.applyPolicyVersion !== 2 || !plan.archiveSourceIds || !plan.retainedSources) return;
+  const archive = new Set(plan.archiveSourceIds);
+  const unread = new Set(sources.filter(source => source.unread).map(source => source.id));
+  for (const action of plan.actions) {
+    const evidence = action.sourceIds.filter(id => unread.has(id));
+    if (evidence.some(id => !archive.has(id))) continue;
+    const latest = evidence.at(-1);
+    if (latest && archive.delete(latest)) {
+      plan.retainedSources.push({ sourceId: latest, reason: "Kept as the original for this open decision." });
+    }
+  }
+  plan.archiveSourceIds = [...archive];
+  plan.applyPolicyVersion = 3;
 }

@@ -91,6 +91,31 @@ describe("Config API", () => {
       "SELECT component FROM infrastructure_health WHERE component = 'brain_model_api'",
     ).get()).toBeNull();
   });
+  it("honors legacy provider settings and gives the Brain environment override precedence", async () => {
+    const keys = ["COLEO_INBOX_MODEL_PROVIDER", "COLEO_BRAIN_MODEL_PROVIDER"];
+    const previous = keys.map(key => process.env[key]);
+    const patch = (body: unknown) => app.request("/api/config/brain", {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const settings = async () => (await (await app.request("/api/config/brain")).json()).brain;
+    try {
+      for (const key of keys) delete process.env[key];
+      expect((await settings()).modelProvider).toBe("api");
+      expect((await patch({ inboxModelProvider: "codex-cli" })).status).toBe(200);
+      expect((await loadConfig(tempDir)).brain.modelProvider).toBe("codex-cli");
+      expect(await (await app.request("/api/config/brain/models")).json()).toEqual({ models: [] });
+      expect((await patch({ modelProvider: "typo" })).status).toBe(400);
+      expect((await patch({ modelProvider: "api" })).status).toBe(200);
+      process.env.COLEO_INBOX_MODEL_PROVIDER = "api";
+      process.env.COLEO_BRAIN_MODEL_PROVIDER = "codex-cli";
+      expect(await settings()).toMatchObject({ modelProvider: "codex-cli", inboxModelProvider: "codex-cli",
+        providerOverride: "COLEO_BRAIN_MODEL_PROVIDER", inboxProviderFromEnv: true });
+      expect((await loadConfig(tempDir)).brain.modelProvider).toBe("api");
+    } finally {
+      keys.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
+    }
+  });
+
   it("persists swarm controls across config reloads and rejects invalid changes", async () => {
     const patch = (body: unknown) => app.request("/api/config/brain", {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),

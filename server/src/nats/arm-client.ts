@@ -237,7 +237,7 @@ export class ArmClient {
 
   async getOpenCodeProviders(
     agentId: string,
-    timeoutMs = 15000,
+    timeoutMs = 50000,
   ): Promise<CommandResponse<OpenCodeProvidersResponse>> {
     return this.natsClient.sendCommand<OpenCodeProvidersResponse>(
       agentId,
@@ -253,7 +253,7 @@ export class ArmClient {
     agentId: string,
     providerId: string,
     apiKey: string,
-    timeoutMs = 15000,
+    timeoutMs = 50000,
   ): Promise<CommandResponse<OpenCodeProvidersResponse>> {
     return this.natsClient.sendCommand<OpenCodeProvidersResponse>(
       agentId,

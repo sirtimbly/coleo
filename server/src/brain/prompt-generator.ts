@@ -1188,18 +1188,13 @@ async function getTaskBySubject(
 			return null;
 		}
 		const normalizedLower = normalized.toLowerCase();
-		const tasks = db.listTasks({
-			excludeStatuses: ["cancelled"],
-			limit: 500,
-		});
-		const result =
-			tasks.find((task) => task.id === normalized) ||
-			tasks.find((task) => task.subject.trim().toLowerCase() === normalizedLower) ||
-			tasks.find((task) =>
-				task.subject.toLowerCase().includes(normalizedLower),
-			);
+		const exact = /\s/.test(normalized) ? null : db.getTask(normalized);
+		const tasks = exact ? [] : db.listTasks({ excludeStatuses: ["cancelled"], limit: 500 });
+		const result = exact || tasks.find(task => task.id === normalized)
+			|| tasks.find(task => task.subject.trim().toLowerCase() === normalizedLower)
+			|| tasks.find(task => task.subject.toLowerCase().includes(normalizedLower));
 
-		if (result) {
+		if (result && result.status !== "cancelled") {
 			const investigation = result.id.startsWith("bug-investigate-");
 			let bug: ReturnType<BrainDb["getBug"]> = null;
 			try {
@@ -1216,7 +1211,9 @@ async function getTaskBySubject(
 				task: {
 				id: result.id,
 				subject: result.subject,
-				description: result.description,
+				description: result.blockerResponse
+					? `${result.description}\n\nOperator decision on the blocker:\n${result.blockerResponse}`
+					: result.description,
 				status: result.status as Task["status"],
 				priority: result.priority as Task["priority"],
 				domain: result.domain || undefined,

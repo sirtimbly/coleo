@@ -1,4 +1,5 @@
-import { resolveBrainModelConfigSource } from "./model-config";
+import { canUseBrainModel, resolveBrainModelConfigSource } from "./model-config";
+import { requestBrainCompletion } from "./model-completion";
 import type { BrainModelConfigSource } from "./model-config";
 
 export type ArmOutputAction =
@@ -56,28 +57,18 @@ export class ArmOutputProcessor {
 		outputText: string,
 		systemPrompt: string,
 	): Promise<ArmOutputDecision> {
-		const { apiKey, baseUrl, model } = await resolveBrainModelConfigSource(this.modelConfigSource);
-		if (!apiKey) {
+		const config = await resolveBrainModelConfigSource(this.modelConfigSource);
+		if (!canUseBrainModel(config)) {
 			return this.fallbackParse(outputText);
 		}
 
 		const userMessage = `Arm ID: ${armId}\nArm Name: ${armName}\n\nAssistant output:\n${outputText}`;
 
 		try {
-			const response = await fetch(`${baseUrl}/chat/completions`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${apiKey}`,
-				},
-				body: JSON.stringify({
-					model,
-					messages: [
-						{ role: "system", content: systemPrompt },
-						{ role: "user", content: userMessage },
-					],
-					max_completion_tokens: userMessage.length + 1800,
-				}),
+			const response = await requestBrainCompletion(config, {
+				system: systemPrompt,
+				user: userMessage,
+				maxCompletionTokens: userMessage.length + 1800,
 			});
 
 			if (!response.ok) {

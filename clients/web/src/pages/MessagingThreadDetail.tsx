@@ -8,6 +8,7 @@ import { presentMessage } from "@/adaptive-cards/presenters";
 import { DeferredAdaptiveCardView } from "@/adaptive-cards/AdaptiveCardView";
 import { CatchupMessageBody } from "@/components/CatchupMessageBody";
 import { WorkbenchEmptyState, WorkbenchHeader } from "@/design-system/WorkbenchSurface";
+import { useWorkbenchProfile } from "@/workbench/profile-context";
 import { useLiveProjections } from "@/workbench/live-projections";
 import { indexResourceHierarchy, visibleHierarchyRows } from "../../../../server/src/workbench/resource-hierarchy";
 import { useWorkspaceCloseRoute, useWorkspaceSearchParams } from "@/workspace/route-context";
@@ -18,11 +19,12 @@ export function MessagingThreadDetail({ threadId, mailbox, routePath }: {
 	threadId: string; mailbox: MessagingMailbox; routePath: string;
 }) {
 	const close = useWorkspaceCloseRoute(routePath);
+	const { profileId } = useWorkbenchProfile();
 	const [params] = useWorkspaceSearchParams();
 	const { openReply } = useMessage();
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
-	const { data, error, refetch } = useQuery({ queryKey: ["mail", "thread", mailbox, threadId],
+	const { data, error, refetch } = useQuery({ queryKey: ["mail", "thread", profileId, mailbox, threadId],
 		queryFn: ({ signal }) => api.getMailThread(threadId, mailbox, signal), staleTime: 0, retry: false });
 	const { recoveryRevision } = useLiveProjections();
 	const previousRecovery = useRef(recoveryRevision);
@@ -54,7 +56,7 @@ export function MessagingThreadDetail({ threadId, mailbox, routePath }: {
 		finally { setBusy(false); }
 	};
 	return <div className="flex h-full min-h-0 flex-col bg-background">
-		<WorkbenchHeader title={thread.subject} description={`${messages.length} messages · source-owned reply relationships`}
+		<WorkbenchHeader title={thread.subject} description={`${messages.length} ${messages.length === 1 ? "message" : "messages"}`}
 			icon={<Mail className="h-4 w-4" />} actions={<>
 				<Button size="sm" variant="ghost" onPress={() => reply()} isDisabled={!target}><Reply className="h-3.5 w-3.5" />Reply</Button>
 				{thread.hierarchy.nodes.some((node) => node.data.locations.some((location) => location.mailbox === "inbox")) &&

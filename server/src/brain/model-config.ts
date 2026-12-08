@@ -1,3 +1,4 @@
+import { loadConfig } from "../config";
 import type { ColeoConfig } from "../types";
 
 export interface BrainModelConfig {
@@ -18,9 +19,25 @@ export type BrainModelConfigSource =
 
 type BrainModelFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+type BrainSettings = Pick<ColeoConfig["brain"], "modelProvider" | "provider" | "model" | "apiKey">;
+
+export function resolveBrainTransport(config?: Pick<BrainSettings, "modelProvider">): "api" | "codex-cli" {
+	const value = process.env.COLEO_BRAIN_MODEL_PROVIDER || process.env.COLEO_INBOX_MODEL_PROVIDER || config?.modelProvider || "api";
+	if (value !== "api" && value !== "codex-cli") throw new Error("Brain model provider must be api or codex-cli.");
+	return value;
+}
+
+export function canUseBrainModel(config: BrainModelConfig): boolean {
+	return config.provider === "codex-cli" || Boolean(config.apiKey.trim());
+}
+
 export function resolveBrainModelConfig(
-	config?: Pick<ColeoConfig["brain"], "provider" | "model" | "apiKey">,
+	config?: BrainSettings,
 ): BrainModelConfig {
+	if (resolveBrainTransport(config) === "codex-cli") {
+		const model = process.env.COLEO_BRAIN_CODEX_MODEL?.trim() || process.env.COLEO_INBOX_CODEX_MODEL?.trim() || "";
+		return { provider: "codex-cli", model, apiKey: "", baseUrl: "" };
+	}
 	const provider = config?.provider || process.env.COLEO_BRAIN_PROVIDER || "openai";
 
 	return {
@@ -37,13 +54,14 @@ export async function resolveBrainModelConfigSource(
 	if (typeof source === "function") {
 		return source();
 	}
-	return source || resolveBrainModelConfig();
+	return source || resolveBrainModelConfig((await loadConfig()).brain);
 }
 
 export async function listBrainModels(
 	config: BrainModelConfig,
 	fetchFn: BrainModelFetch = fetch,
 ): Promise<BrainModel[]> {
+	if (config.provider === "codex-cli") return [];
 	if (config.provider !== "openai") {
 		throw new Error(`Model discovery is not available for provider "${config.provider}"`);
 	}

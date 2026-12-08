@@ -647,6 +647,7 @@ export function ArmsPage() {
 		: !availableHarnesses.includes(spawnModal.harness) ? "Choose a supported harness to continue."
 		: checkingProviders ? "Loading providers and models…"
 		: usesOpenCodeCatalog(spawnModal.harness) && selectedOpenCodeProvider?.connected === false ? "Connect the selected provider to continue."
+		: usesOpenCodeCatalog(spawnModal.harness) && hasOpenCodeCatalog && openCodeProviders.length > 0 && !selectedOpenCodeModel ? "Choose an enabled model on this arm host to continue."
 		: !spawnModal.name.trim() ? "Enter an arm name to continue."
 		: arms.some((arm) => arm.id === spawnModal.name.trim()) ? "Choose a unique arm name to continue."
 		: null;
@@ -1193,14 +1194,14 @@ export function ArmsPage() {
 								)}
 
 								{usesOpenCodeCatalog(spawnModal.harness) &&
-									(checkingProviders || openCodeCatalog.message || !hasOpenCodeCatalog || openCodeProviders.length === 0 || selectedOpenCodeModels.length === 0) && (
+									(checkingProviders || openCodeCatalog.message || !hasOpenCodeCatalog || openCodeProviders.length === 0 || selectedOpenCodeModels.length === 0 || spawnError?.includes("Model check failed for ")) && (
 									<div className="space-y-3 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm text-foreground">
 										<p role="status" aria-label="Provider status">
 											{checkingProviders
 												? "Loading providers and models from the selected arm host…"
-												: openCodeCatalog.message || "No providers or models are available for this selection yet."}
+												: openCodeCatalog.message || (selectedOpenCodeModels.length ? "The selected model failed its access check." : "No providers or models are available for this selection yet.")}
 										</p>
-										{!checkingProviders && <p>Refresh from the selected arm host, or enter provider and model names manually.</p>}
+										{!checkingProviders && <p>{hasOpenCodeCatalog && openCodeProviders.length > 0 ? "Refresh the host catalog or choose a provider with enabled models." : "Refresh from the selected arm host, or enter provider and model names manually."}</p>}
 										<Button
 											variant="secondary"
 											size="sm"
@@ -1300,8 +1301,7 @@ export function ArmsPage() {
 											Model
 										</label>
 										{usesOpenCodeCatalog(spawnModal.harness) &&
-										hasOpenCodeCatalog &&
-										selectedOpenCodeModels.length > 0 ? (
+										hasOpenCodeCatalog && openCodeProviders.length > 0 ? (
 											<select
 												disabled={checkingProviders}
 												id="spawn-arm-model"
@@ -1314,6 +1314,7 @@ export function ArmsPage() {
 												}
 												className="w-full rounded-lg border border-border bg-surface-secondary px-3 py-2 text-foreground focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
 											>
+												{selectedOpenCodeModels.length === 0 && <option value="">No enabled models</option>}
 												{selectedOpenCodeModels.map((model) => (
 													<option key={model.id} value={model.id}>
 														{model.name}

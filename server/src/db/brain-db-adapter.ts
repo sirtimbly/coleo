@@ -33,6 +33,7 @@ export function createSqliteBrainDb(db: Database): BrainDb {
 
 			const select = [
 				"id",
+				hasColumn(columns, "metadata") ? "json_extract(CASE WHEN json_valid(metadata) THEN metadata END, '$.lastBlockerDecision.response') AS blocker_response" : "NULL AS blocker_response",
 				"subject",
 				hasColumn(columns, "description") ? "description" : "'' as description",
 				hasColumn(columns, "status") ? "status" : "'pending' as status",

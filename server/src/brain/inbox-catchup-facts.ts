@@ -7,7 +7,7 @@ import type { CatchupSource } from "../workbench/inbox-catchup";
 
 interface TaskFact {
   id: string; subject: string; status: string; assigned_to: string | null; blocked_category: string | null;
-  blocked_needs_human: number; updated_at: string;
+  blocker_decision?: string | null; blocked_reason?: string | null; blocked_needs_human: number; updated_at: string;
 }
 interface BugFact {
   id: string; title: string; status: string; source_task_id: string | null; assignee_arm_id: string | null;
@@ -57,8 +57,26 @@ function readDecisionRecords(workspace: string): CatchupFacts["decisionRecords"]
   return records;
 }
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const mentions = (text: string, value: string) => new RegExp(`(?<![A-Za-z0-9_-])${escaped(value)}(?![A-Za-z0-9_-])`, "i").test(text);
+/** Match complete identifiers in a single pass. Keep the title fallback for older mail. */
+function referenceFinder<T extends { id: string }>(rows: T[], title: (row: T) => string) {
+  const ids = new Map(rows.map(row => [row.id.toLowerCase(), row.id]));
+  const titles = rows.map(row => ({ id: row.id, title: title(row).toLowerCase() })).filter(row => row.title.length >= 35);
+  const unusual = rows.filter(row => !/^[a-z0-9_-]+$/i.test(row.id));
+  return (text: string, tokens: Set<string>) => {
+    const found = new Set<string>();
+    for (const token of tokens) {
+      const id = ids.get(token);
+      if (id) found.add(id);
+    }
+    for (const row of titles) if (text.includes(row.title)) found.add(row.id);
+    for (const row of unusual) if (text.includes(row.id.toLowerCase())) found.add(row.id);
+    return found;
+  };
+}
+
+// Source-to-entity matching depends on identifiers, titles and names, not task status.
+interface SourceReferences { digest: string; tasks: string[]; bugs: string[]; arms: string[] }
+let previousReferences: { runtime: string; catalogue: string; sources: Map<string, SourceReferences> } | undefined;
 
 /** Read-only, transactionally consistent current state. Never runs migrations or cleanup. */
 export function readCatchupFacts(runtime: string, sources: readonly CatchupSource[]): CatchupFacts {
@@ -67,7 +85,8 @@ export function readCatchupFacts(runtime: string, sources: readonly CatchupSourc
   try {
     const snapshot = database.transaction(() => ({
       tasks: database.query<TaskFact, []>(`SELECT id,subject,status,assigned_to,blocked_category,
-        blocked_needs_human,updated_at FROM tasks`).all(),
+        blocked_reason,blocked_needs_human,updated_at,
+        json_extract(CASE WHEN json_valid(metadata) THEN metadata END,'$.lastBlockerDecision') AS blocker_decision FROM tasks`).all(),
       bugs: database.query<BugFact, []>(`SELECT id,title,status,source_task_id,assignee_arm_id,resolution,updated_at FROM bugs`).all(),
       arms: database.query<ArmFact, []>("SELECT id,name,status,current_task_id,updated_at FROM arms").all(),
       claims: database.query<ClaimFact, []>("SELECT arm_id,file_path,claim_type,claimed_at FROM claims WHERE released_at IS NULL").all(),
@@ -82,18 +101,34 @@ export function readCatchupFacts(runtime: string, sources: readonly CatchupSourc
       ownerStatus: findArm(claim.arm_id)?.status ?? "deleted" }));
     const usedTasks = new Set<string>(); const usedBugs = new Set<string>(); const usedArms = new Set<string>();
     const messages: CatchupFacts["messages"] = {};
+    const taskRefs = referenceFinder(snapshot.tasks, row => row.subject);
+    const bugRefs = referenceFinder(snapshot.bugs, row => row.title);
+    const armMatchers = snapshot.arms.map(arm => ({ id: arm.id, names: [arm.id, arm.name].filter(Boolean).map(value =>
+      new RegExp(`(?<![A-Za-z0-9_-])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_-])`, "i")) }));
+    const catalogue = createHash("sha256").update(JSON.stringify([
+      snapshot.tasks.map(t => [t.id, t.subject]), snapshot.bugs.map(b => [b.id, b.title]), snapshot.arms.map(a => [a.id, a.name]),
+    ])).digest("hex");
+    const cached = previousReferences?.runtime === runtime && previousReferences.catalogue === catalogue ? previousReferences.sources : undefined;
+    const refs = new Map<string, SourceReferences>();
     for (const source of sources) {
       const text = `${source.subject}\n${source.body}`;
       const header = (name: string) => Object.entries(source.headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
-      const taskIds = new Set(snapshot.tasks.filter(task => mentions(text, task.id)
-        || (task.subject.length >= 35 && text.toLowerCase().includes(task.subject.toLowerCase()))).map(task => task.id));
-      const bugIds = new Set(snapshot.bugs.filter(bug => mentions(text, bug.id)
-        || (bug.title.length >= 35 && text.toLowerCase().includes(bug.title.toLowerCase()))).map(bug => bug.id));
+      const digest = createHash("sha256").update(text).digest("hex");
+      let found = cached?.get(source.id);
+      if (found?.digest !== digest) {
+        const lower = text.toLowerCase();
+        const tokens = new Set(lower.match(/[a-z0-9_-]+/g));
+        found = { digest, tasks: [...taskRefs(lower, tokens)], bugs: [...bugRefs(lower, tokens)],
+          arms: armMatchers.filter(arm => arm.names.some(pattern => pattern.test(text))).map(arm => arm.id) };
+      }
+      refs.set(source.id, found);
+      const taskIds = new Set(found.tasks);
+      const bugIds = new Set(found.bugs);
       const taskHeader = header("x-coleo-task-id"); const bugHeader = header("x-coleo-bug-id");
       if (taskHeader) taskIds.add(taskHeader);
       if (bugHeader) bugIds.add(bugHeader);
       for (const bug of snapshot.bugs.filter(bug => bugIds.has(bug.id))) if (bug.source_task_id) taskIds.add(bug.source_task_id);
-      const armIds = new Set(snapshot.arms.filter(arm => mentions(text, arm.id) || mentions(text, arm.name)).map(arm => arm.id));
+      const armIds = new Set(found.arms);
       for (const task of snapshot.tasks.filter(task => taskIds.has(task.id))) if (task.assigned_to) armIds.add(task.assigned_to);
       for (const bug of snapshot.bugs.filter(bug => bugIds.has(bug.id))) if (bug.assignee_arm_id) armIds.add(bug.assignee_arm_id);
       const claimReports = [...source.body.matchAll(/`([^`\n]+)` claimed by ([^\n]+?) \((?:read|write|exclusive)\)/g)].map(match => {
@@ -125,6 +160,7 @@ export function readCatchupFacts(runtime: string, sources: readonly CatchupSourc
       for (const id of armIds) usedArms.add(id);
       messages[source.id] = { taskIds: [...taskIds], bugIds: [...bugIds], armIds: [...armIds], claimReports, disposition, reason };
     }
+    previousReferences = { runtime, catalogue, sources: refs };
     // Include state for exact references only, not an unrelated dump of every task.
     return { capturedAt, tasks: snapshot.tasks.filter(task => usedTasks.has(task.id)),
       bugs: snapshot.bugs.filter(bug => usedBugs.has(bug.id)), arms: snapshot.arms.filter(arm => usedArms.has(arm.id)),

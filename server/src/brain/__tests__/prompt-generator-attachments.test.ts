@@ -97,6 +97,7 @@ describe("prompt generator attachments", () => {
     const db = new MockBrainDb([
       {
         id: "task-attach-1",
+        blockerResponse: "Ship the private registry option.",
         subject: "Investigate screenshot issue",
         description: "Review the attached UI screenshot and diagnose the problem.",
         status: "pending",
@@ -135,8 +136,10 @@ describe("prompt generator attachments", () => {
         coleoDir: projectRoot,
         db,
       },
-      "Investigate screenshot issue",
+      "task-attach-1",
     );
+
+    expect(result?.fullOutput).toContain("Operator decision on the blocker:\nShip the private registry option.");
 
     expect(result).not.toBeNull();
     expect(result?.context.attachments).toContain("## ATTACHED IMAGES");

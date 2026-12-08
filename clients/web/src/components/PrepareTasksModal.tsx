@@ -84,7 +84,7 @@ export function PrepareTasksModal({ sourcePath, running, error, result, onClose,
                 </div>
                 <p className="text-xs text-muted-foreground">{error
                   ? 'Your editor content is still available. Close this dialog to review it and try again.'
-                  : 'The plan was saved, but AI evaluation has not succeeded. The Brain will retry automatically; work may remain blocked until evaluation succeeds.'}</p>
+                  : 'Coleo saved the source plan with local formatting. On its next poll, the Brain checks whether the saved tasks can start. To generate missing deliverables, run Prepare tasks again.'}</p>
               </div>
             ) : (
               <div role="status" className="flex items-start gap-2">

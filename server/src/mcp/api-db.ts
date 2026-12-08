@@ -389,6 +389,7 @@ export class ApiDatabase implements McpDb, BrainDb {
 			updatedAt: task.updatedAt,
 			completedAt: task.completedAt ?? null,
 			context: task.context,
+			blockerResponse: task.metadata?.lastBlockerDecision?.response,
 		};
 	}
 

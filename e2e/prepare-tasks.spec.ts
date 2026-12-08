@@ -279,7 +279,7 @@ for (const outcome of ['success', 'fallback', 'error'] as const) {
     await expect(dialog.getByRole('progressbar')).toHaveCount(0);
     await expect(dialog.getByRole(outcome === 'success' ? 'status' : 'alert')).toBeVisible();
     if (outcome === 'success') await expect(dialog).toContainText('Task synchronization is still pending.');
-    if (outcome === 'fallback') await expect(dialog).toContainText('The plan was saved, but AI evaluation has not succeeded.');
+    if (outcome === 'fallback') await expect(dialog).toContainText('Coleo saved the source plan with local formatting.');
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.route('**/api/project-setup/file?*', (route) => route.fulfill({ json: {
       file: { ...canonicalPlan, path: '.coleo/src/brain/templates/plan-evaluation-system-prompt.jinja', content: 'Preserve all requirements while organizing the plan.' },

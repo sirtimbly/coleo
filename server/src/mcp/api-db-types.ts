@@ -18,6 +18,7 @@ export interface McpDb {
 }
 
 export interface ApiTask {
+	metadata?: { lastBlockerDecision?: { response?: string } };
 	id: string;
 	subject: string;
 	description: string;

@@ -37,6 +37,14 @@ test('Brain responsibility controls persist, explain scope, and open the live te
     await route.fulfill({ json: { file: file() } });
   });
   await page.goto('/brain');
+  const configuration = page.getByRole('region', { name: 'Configuration', exact: true });
+  await configuration.getByRole('button', { name: 'Edit' }).click();
+  await configuration.getByLabel('Brain model provider').selectOption('codex-cli');
+  await configuration.getByRole('button', { name: 'Save' }).click();
+  await expect(configuration.getByText('Local Codex CLI (ChatGPT subscription)', { exact: true })).toBeVisible();
+  await expect(configuration.getByText('Codex CLI default')).toBeVisible();
+  await page.reload();
+  await expect(configuration.getByText('Local Codex CLI (ChatGPT subscription)', { exact: true })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Brain responsibilities' });
   await nav.getByRole('button', { name: 'Arm follow-ups' }).click();
   const section = page.getByRole('region', { name: 'Follow-up prompts from arm messages', exact: true });

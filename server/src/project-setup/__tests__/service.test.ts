@@ -15,6 +15,7 @@ import {
 	validateEditablePlanPath,
 	validateEditableTemplatePath,
 } from "../service";
+import { parsePlanFile } from "../../brain/plan-parser";
 import { LocalWorkspaceAccess } from "../../workspace";
 import { BrainTemplateManager } from "../../brain/template-manager";
 import type { WorkspaceAccess } from "../../workspace";
@@ -70,6 +71,86 @@ describe("project setup service", () => {
 		expect(plan).toContain("### Deliverables");
 		expect(plan).toContain("- [ ] Support team accounts");
 		expect(plan).toContain("- [ ] Add an audit log");
+	});
+
+	it("uses the project's saved Codex login for plan preparation and readiness even with an API key present", async () => {
+		const originalPath = process.env.PATH;
+		const request = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected HTTP request"));
+		const source = "# Plan\n\n## Phase 1: Foundation\n\n### Deliverables\n- [ ] Ship accounts\n";
+		const cli = join(root, "codex");
+		try {
+			await writeFile(join(root, "config.toml"), '[brain]\ninbox_model_provider = "codex-cli"\napi_key = "test-metered-key"\n');
+			const templates = new BrainTemplateManager(root, () => {});
+			await templates.ensureTemplatesExist();
+			await writeFile(cli, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === "login") { console.log("Logged in using ChatGPT"); process.exit(0); }
+const input = await Bun.stdin.text();
+if (!input.includes("Ship accounts") || process.env.OPENAI_API_KEY || process.env.COLEO_BRAIN_API_KEY) process.exit(1);
+const verdict = args.some(arg => arg.includes("readiness-test"));
+await Bun.write(args[args.indexOf("--output-last-message") + 1], verdict ? '{"ready":true,"blockers":[]}' : ${JSON.stringify(source)});
+`, { mode: 0o700 });
+			await writeFile(join(root, "src/brain/templates/plan-readiness-system-prompt.jinja"), "readiness-test: return a JSON verdict.");
+			process.env.PATH = root + ":" + originalPath;
+			const args: Parameters<typeof formatPlanWithConfiguredModel> = [source, ".project/plan.md", undefined, { gitStatus: "", files: [] }, templates];
+			expect(await formatPlanWithConfiguredModel(...args)).toMatchObject({ mode: "ai", content: source });
+			expect(await validatePlanForExecution(...args)).toMatchObject({ mode: "ai", content: source });
+			await writeFile(cli, '#!/bin/sh\necho "Logged in using an API key" >&2\n');
+			expect((await formatPlanWithConfiguredModel(...args)).formatterError).toContain("requires a ChatGPT login");
+			expect(request).not.toHaveBeenCalled();
+		} finally {
+			request.mockRestore();
+			if (originalPath === undefined) delete process.env.PATH;
+			else process.env.PATH = originalPath;
+		}
+	});
+
+	it("fills the remaining phases in one request and preserves completed tasks and original Markdown", async () => {
+		const source = [
+			"# Plan", "Keep [the decision](decisions.md) and use existing tokens.",
+			"## Phase 1: Foundation", "### Deliverables", "- [x] Publish tokens <!--octopai:abc123-->",
+			"## Phase 2: Contracts", "Keep the Vue slots.", "## Phase 3: Components", "### Tasks",
+			"### Acceptance", "Keyboard access is required.", "## Notes", "Keep this appendix.",
+		].join("\r\n");
+		const phases = [
+			{ heading: "Phase 2: Contracts", tasks: ["Define component slots"] },
+			{ heading: "Phase 3: Components", tasks: ["Implement the component", "Verify keyboard access"] },
+		];
+		let answer = { phases };
+		const request = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: RequestInfo | URL, init?: RequestInit) => {
+			const body = JSON.parse(String(init?.body));
+			expect(body.response_format.json_schema.name).toBe("phase_deliverables");
+			expect(body.messages[1].content).toContain("Publish tokens");
+			return Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }] });
+		}, { preconnect: fetch.preconnect }));
+		try {
+			await writeFile(join(root, "config.toml"), '[brain]\napi_key = "test-key"\n');
+			const templates = new BrainTemplateManager(root, () => {});
+			const prepare = () => formatPlanWithConfiguredModel(source, ".project/plan.md", undefined, undefined, templates);
+			const result = await prepare();
+			expect(request).toHaveBeenCalledTimes(1);
+			expect(result.mode).toBe("ai");
+			expect(result.content).toBe(source
+				.replace("## Phase 3:", "\r\n### Deliverables\r\n\r\n- [ ] Define component slots\r\n\r\n## Phase 3:")
+				.replace("### Acceptance", "\r\n- [ ] Implement the component\r\n- [ ] Verify keyboard access\r\n\r\n### Acceptance"));
+			const path = join(root, "plan.md");
+			await writeFile(path, result.content);
+			const { tasks } = await parsePlanFile(path);
+			expect(tasks.map(t => [t.phase, t.status])).toEqual([
+				["Phase 1: Foundation", "completed"], ["Phase 2: Contracts", "pending"],
+				["Phase 3: Components", "pending"], ["Phase 3: Components", "pending"],
+			]);
+			expect(tasks[0]?.planLineUid).toBe("abc123");
+			for (const invalid of [phases.slice(1), [...phases].reverse(), [phases[0]!, { ...phases[1]!, tasks: ["Task\n- [x] Done"] }]]) {
+				answer = { phases: invalid };
+				const rejected = await prepare();
+				expect(rejected.mode).toBe("structured");
+				expect(rejected.formatterError).toContain("deliverables");
+				expect(rejected.content.trimEnd()).toBe(source);
+			}
+		} finally {
+			request.mockRestore();
+		}
 	});
 
 	it("includes the provider error detail when model formatting falls back", async () => {

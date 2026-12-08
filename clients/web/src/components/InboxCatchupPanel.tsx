@@ -27,7 +27,7 @@ export function InboxCatchupPanel({ onClose, onApplied }: { onClose: () => void;
   const subjects = new Map((job?.sourceSubjects ?? job?.archiveSubjects)?.map(source => [source.sourceId, source.subject]));
   const archiveCount = job?.plan?.archiveSourceIds?.length ?? 0;
   const retained = job?.plan?.retainedSources ?? [];
-  const safeReview = job?.plan?.applyPolicyVersion === 2;
+  const safeReview = job?.plan?.applyPolicyVersion === 2 || job?.plan?.applyPolicyVersion === 3;
   const running = busy || job?.status === "analyzing" || job?.status === "applying";
   const mutate = async (apply: boolean) => {
     if (running) return;
@@ -59,7 +59,7 @@ export function InboxCatchupPanel({ onClose, onApplied }: { onClose: () => void;
       <span className="text-muted-foreground">You can close this panel; the review continues.</span>
     </p>}
     {job?.status === "review" && job.plan && <div className="mt-3">
-      <p aria-label="Catch-up statistics" className="text-sm font-medium">{job.unreadCount} unread reviewed · {job.plan.actions.length} new action {job.plan.actions.length === 1 ? "thread" : "threads"} · {archiveCount} to archive · {retained.length} kept in inbox</p>
+      <p aria-label="Catch-up statistics" className="text-sm font-medium">{job.unreadCount} unread reviewed · {job.plan.actions.length} {job.plan.applyPolicyVersion === 3 ? "open" : "new"} action {job.plan.actions.length === 1 ? "thread" : "threads"} · {archiveCount} to archive · {retained.length} kept in inbox</p>
       {!safeReview && <p className="mt-2 text-sm">This older review lacks safe archive decisions. Start a fresh review before applying.</p>}
       {!job.unreadCount && <p className="mt-2 text-sm">You’re already caught up.</p>}
       {job.unreadCount > 0 && <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -86,7 +86,7 @@ export function InboxCatchupPanel({ onClose, onApplied }: { onClose: () => void;
           </ul>}
         </details>}
         <details open={threadsOpen} onToggle={event => setThreadsOpen(event.currentTarget.open)}>
-          <summary className="cursor-pointer py-2 focus-visible:outline-2 focus-visible:outline-accent">New action threads ({job.plan.actions.length})</summary>
+          <summary className="cursor-pointer py-2 focus-visible:outline-2 focus-visible:outline-accent">{job.plan.applyPolicyVersion === 3 ? "Open decisions" : "New action threads"} ({job.plan.actions.length})</summary>
           {threadsOpen && <ul className="max-h-48 space-y-3 overflow-y-auto pb-3 pr-2">
             {job.plan.actions.map((action, index) => <li key={index} className="break-words">
               <p className="font-medium">Action needed: {action.title}</p>
@@ -99,7 +99,7 @@ export function InboxCatchupPanel({ onClose, onApplied }: { onClose: () => void;
         </details>
       </div>}
     </div>}
-    {job?.status === "completed" && !running && <p role="status" className="mt-4 text-sm">Applied: {job.archivedCount ?? 0} original messages archived; {job.plan?.actions.length ?? 0} focused action {job.plan?.actions.length === 1 ? "message" : "messages"} created. {retained.length} originals kept untouched in your inbox.</p>}
+    {job?.status === "completed" && !running && <p role="status" className="mt-4 text-sm">Applied: {job.archivedCount ?? 0} original messages archived{job.plan?.applyPolicyVersion === 3 ? "." : `; ${job.plan?.actions.length ?? 0} focused action ${job.plan?.actions.length === 1 ? "message" : "messages"} created.`} {retained.length} originals kept untouched in your inbox.</p>}
     {!running && !query.isPending && job?.status !== "recovery_required" && (job?.status !== "review" || !job.unreadCount) && <button type="button" onClick={() => void mutate(false)}
       className={`${button} mt-4 border border-border hover:bg-surface-secondary`}><Sparkles className="h-4 w-4" />{job ? "Start a fresh review" : "Review unread messages"}</button>}
   </section>;

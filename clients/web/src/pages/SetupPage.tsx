@@ -546,7 +546,7 @@ export function SetupPage() {
                     <>
                       <p className="mt-1 text-foreground/80"><span className="font-medium text-warning">AI formatter problem:</span> {result.formatterError}</p>
                       <p className="mt-1 text-foreground/80">
-                        The plan was saved, but the Brain has not accepted the AI evaluation, so its planning gate may remain blocked. The Brain will retry automatically; if this repeats, review the selected Brain model and plan-evaluation templates.
+                        On its next poll, the Brain checks whether the saved tasks can start. To generate missing deliverables, run Prepare tasks again.
                       </p>
                     </>
                   ) : (

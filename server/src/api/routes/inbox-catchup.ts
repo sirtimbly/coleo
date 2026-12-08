@@ -9,6 +9,7 @@ import { planCatalogueCatchup } from "../../brain/inbox-catchup-catalogue";
 import { CATCHUP_DEFAULTS } from "../../brain/inbox-catchup-batching";
 import { catchupSettingsSchema, readCatchupSettings } from "../../brain/inbox-catchup-settings";
 import { readCatchupFacts } from "../../brain/inbox-catchup-facts";
+import { retainActionOriginals } from "../../workbench/inbox-catchup";
 import { applyCatchup, catchupDirectory, lockCatchup, readCatchup, recoverInterruptedCatchup, snapshotCatchup, writeCatchup } from "../../mail/inbox-catchup-store";
 import { broadcast } from "../websocket";
 import { HttpError } from "../middleware/error";
@@ -92,7 +93,7 @@ export function createInboxCatchupRoutes(options: { coleoDir?: string; model?: C
           const apiKey = process.env.JEV_API_KEY || process.env.TYPESAFE_API_KEY;
           let client: TypeSafeClient | undefined;
           const { inputBytes, batchMessages } = await readCatchupSettings(directory);
-          const brain = options.model ?? createCatchupModel({ maxInputBytes: Math.max(480_000, inputBytes + 64_000), maxCompletionTokens: 16_384 });
+          const brain = options.model ?? createCatchupModel({ directory, maxInputBytes: Math.max(480_000, inputBytes + 64_000), maxCompletionTokens: 16_384 });
           const concurrency = Number(process.env.COLEO_INBOX_CATCHUP_CONCURRENCY ?? CATCHUP_DEFAULTS.concurrency);
           const result = await planCatalogueCatchup(stored.sources, brain, { facts, progress, concurrency, batchMessages, inputBytes,
             query: request => {
@@ -112,6 +113,7 @@ export function createInboxCatchupRoutes(options: { coleoDir?: string; model?: C
             jev: { requests: metrics.jevRequests, questions: metrics.jevQuestions, inputTokens: metrics.jevInputTokens,
               outputTokens: metrics.jevOutputTokens, models: metrics.jevModels, uncertainDecisions: metrics.uncertainAssignments } };
         }
+        retainActionOriginals(job.plan, stored.sources);
         job.sourceSubjects = stored.sources.map(source => ({ sourceId: source.id, subject: source.subject }));
         const archiveIds = new Set(job.plan.archiveSourceIds);
         job.archiveSubjects = stored.sources.filter(source => archiveIds.has(source.id)).map(source => ({ sourceId: source.id, subject: source.subject }));
@@ -151,11 +153,11 @@ export function createInboxCatchupRoutes(options: { coleoDir?: string; model?: C
       const stored = await read(directory, id);
       if (stored.job.status === "completed") return c.json({ job: stored.job });
       if (stored.job.status !== "review") throw new HttpError(409, "Catch-up is not ready to apply. Start a new review.");
-      if (stored.job.plan?.applyPolicyVersion !== 2) throw new HttpError(409, "Start a fresh review to use safe archive/retain decisions. Originals were left untouched.");
+      if (stored.job.plan?.applyPolicyVersion !== 2 && stored.job.plan?.applyPolicyVersion !== 3) throw new HttpError(409, "Start a fresh review to use safe archive/retain decisions. Originals were left untouched.");
       try { await applyCatchup(directory, stored); }
       catch { throw new HttpError(409, stored.job.error ?? "Inbox or system state changed, or this review is no longer safe to apply. Start a fresh review; originals were left untouched."); }
       broadcast("mail", "mail.archived", { catchupId: id, archivedCount: stored.job.archivedCount });
-      broadcast("mail", "mail.received", { catchupId: id, count: stored.job.plan?.actions.length });
+      if (stored.job.plan.applyPolicyVersion === 2) broadcast("mail", "mail.received", { catchupId: id, count: stored.job.plan?.actions.length });
       return c.json({ job: stored.job });
     } finally { await release(); }
   });

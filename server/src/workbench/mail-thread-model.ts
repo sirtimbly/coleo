@@ -52,6 +52,10 @@ export interface MailThreadProjection extends MailThreadDefinition {
 	readonly revision: string;
 }
 
+function preview(body: string, length: number): string {
+  return body.trimStart().replace(/^## What needs your attention[ \t]*\r?\n\s*/i, "").slice(0, length);
+}
+
 function header(message: MailThreadMessageInput, name: string): string | undefined {
 	return Object.entries(message.headers).find(([key]) => key.toLowerCase() === name)?.[1]?.trim() || undefined;
 }
@@ -180,8 +184,8 @@ export function buildMailThreadDefinitions(
 		const subject = anchor.message.subject.replace(/^(?:(?:re|fwd?):\s*)+/i, "").trim() || "(No subject)";
 		const nodes: ResourceHierarchyNode<MailThreadNodeData>[] = [{
 			id: rootId, parentId: null, kind: "group", selectable: false, childrenComplete: true,
-			data: { title: subject, summary: group.at(-1)!.message.body.slice(0, 180), timestamp: lastMessageAt,
-				source: `${mailbox} · ${group.length} messages`, unread: unreadCount > 0, requiresAction: mailbox === "inbox" && unreadCount > 0,
+			data: { title: subject, summary: preview(group.at(-1)!.message.body, 180), timestamp: lastMessageAt,
+				source: `${mailbox} · ${group.length} ${group.length === 1 ? "message" : "messages"}`, unread: unreadCount > 0, requiresAction: mailbox === "inbox" && unreadCount > 0,
 				locations: [] },
 		}];
 		for (const message of group) {
@@ -189,7 +193,7 @@ export function buildMailThreadDefinitions(
 				? mailbox : message.locations[0]!.mailbox;
 			nodes.push({ id: message.id, parentId: parents.get(message.id) ?? rootId, kind: "resource", selectable: true,
 				childrenComplete: true, data: {
-					title: message.message.subject, summary: message.message.body.slice(0, 240),
+					title: message.message.subject, summary: preview(message.message.body, 240),
 					timestamp: new Date(message.message.timestamp).toISOString(), source: message.message.from,
 					from: message.message.from, mailbox: messageMailbox, messageId: message.rfcId, locations: message.locations,
 					unread: message.locations.some((location) => location.mailbox === messageMailbox && !location.seen),
