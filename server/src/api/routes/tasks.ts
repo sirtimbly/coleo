@@ -16,6 +16,8 @@ import { getServerWorkspaceAccess } from "../workspace-access";
 import { prepareTaskFromDiscussion } from "../services/task-preparation";
 import { createPreparedTask, activateTaskHandoff } from "../services/task-handoff";
 import { preparedTaskRequestSchema } from "../../types/task-handoff";
+import { splitTaskRequestSchema } from "../../types/task-split";
+import { splitTask } from "../services/task-split";
 import {
 	compileResourceListFilters,
 	matchesResourceListFilters,
@@ -691,6 +693,21 @@ export function createTasksRoutes() {
 			return { bucket, ...value, cumulativeCreated, cumulativeCompleted };
 		});
 		return c.json({ bin: typedBin, timeZone, start: startIso, end: endIso, buckets });
+	});
+
+	app.post("/:id/split", async (c) => {
+		const parsed = splitTaskRequestSchema.safeParse(await c.req.json());
+		if (!parsed.success) throw HttpError.badRequest(parsed.error.issues.map(issue => issue.message).join("; "));
+		const { result, replay } = splitTask(c.get("db"), c.req.param("id"), parsed.data);
+		if (!replay) {
+			for (const child of result.tasks) {
+				broadcast("tasks", "task.created", { taskId: child.id, parentId: result.parentId });
+			}
+			if (result.parentReleased) broadcast("tasks", "task.updated", {
+				taskId: result.parentId, changes: { assignedTo: null, dependencyBlocked: true, status: "pending" },
+			});
+		}
+		return c.json(result, replay ? 200 : 201);
 	});
 
 	/** Atomically prepare a draft and queue its handoff for Brain activation. */

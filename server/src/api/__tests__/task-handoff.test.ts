@@ -30,7 +30,7 @@ describe("task handoff queue", () => {
 				context TEXT DEFAULT '{}', metadata TEXT DEFAULT '{}',
 				prepared_by_arm_id TEXT, prepared_at TEXT
 			);
-			CREATE TABLE task_dependencies (task_id TEXT, depends_on_task_id TEXT);
+			CREATE TABLE task_dependencies (task_id TEXT, depends_on_task_id TEXT, auto_detected INTEGER DEFAULT 1);
 			CREATE TABLE task_handoffs (
 				id TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
 				prepared_by TEXT, prepared_at TEXT NOT NULL, queued_at TEXT NOT NULL,

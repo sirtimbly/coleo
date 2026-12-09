@@ -10,6 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 // Import tool categories
 import { registerTaskTools } from "./task-tools";
 import { registerPrepareTaskTool } from "./prepare-task";
+import { registerSplitTaskTool } from "./split-task";
 import { registerListTasksTool } from "./list-tasks";
 import { registerBugTools } from "./bug-tools";
 import { registerReportingTools } from "./reporting-tools";
@@ -27,6 +28,7 @@ import { registerDevServerTools } from "./dev-server-tools";
 export function registerAllTools(server: McpServer): void {
 	registerTaskTools(server);
 	registerPrepareTaskTool(server);
+	registerSplitTaskTool(server);
 	registerListTasksTool(server);
 	registerBugTools(server);
 	registerReportingTools(server);

@@ -333,6 +333,38 @@ describe("MCP Server - Stdio Integration", () => {
     }
   }, MCP_TEST_TIMEOUT_MS);
 
+  it("splits the configured arm's task through the remote API, including a retry after handoff", async () => {
+    const db = await initDatabase(":memory:");
+    const app = new Hono<{ Variables: { db: Database } }>();
+    app.use("*", async (c, next) => { c.set("db", db); await next(); });
+    app.route("/api/tasks", createTasksRoutes());
+    const api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    try {
+      db.run("INSERT INTO tasks(id,subject,description,status,assigned_to) VALUES('parent','Import','','claimed',?)", [armId]);
+      client = await startServer(api.url.origin);
+      await initializeHandshake(client);
+      const args = { task_id: "parent", request_id: "extract-parser", tasks: [{
+        key: "parser", subject: "Extract parser", description: "Read CSV", context: "Import work",
+        outputs: ["parser.ts"], acceptanceCriteria: ["Parses quoted fields"], relation: "blocks_parent",
+      }] };
+      const split = async () => {
+        const reply = await client!.request("tools/call", { name: "split_task", arguments: args });
+        expect(reply.error).toBeUndefined();
+        const result = reply.result as { isError?: boolean; content: Array<{ text: string }> };
+        expect(result.isError).not.toBe(true);
+        return JSON.parse(result.content[0]!.text);
+      };
+      const first = await split();
+      expect(first.parentReleased).toBe(true);
+      expect(await split()).toEqual(first);
+      expect(db.query("SELECT prepared_by,task_id FROM task_handoffs").all())
+        .toEqual([{ prepared_by: armId, task_id: first.tasks[0].id }]);
+    } finally {
+      await api.stop(true);
+      db.close();
+    }
+  }, MCP_TEST_TIMEOUT_MS);
+
   it("sends status and enqueues message for the brain", async () => {
     const db = new Database(dbPath);
     db.run(

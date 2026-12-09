@@ -185,7 +185,9 @@ export async function applyCatchup(root: string, stored: StoredJob): Promise<voi
     throw new Error("Catch-up source coverage is invalid; nothing was archived.");
   }
   const deliverSummaries = job.plan.applyPolicyVersion === 2;
-  if (!deliverSummaries && job.plan.actions.some(action => !action.sourceIds.some(id => retainedIds.has(id)))) {
+  if (!deliverSummaries && job.plan.actions.some(action => action.requestSourceId !== undefined
+    ? !action.sourceIds.includes(action.requestSourceId) || !retainedIds.has(action.requestSourceId)
+    : !action.sourceIds.some(id => retainedIds.has(id)))) {
     throw new Error("An open decision must keep an original in the inbox.");
   }
   const originals = unread.filter(source => archiveIds.has(source.id));

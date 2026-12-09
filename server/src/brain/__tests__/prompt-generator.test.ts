@@ -48,6 +48,8 @@ describe("classification execution matrix", () => {
 				updatedAt: new Date("2026-01-01T00:00:00Z"),
 			});
 			expect(instructions).toContain("general-purpose arm");
+			expect(instructions).toContain("blocks_parent");
+			expect(instructions).toContain("parentReleased");
 			expect(instructions.toLowerCase()).toContain(classification === "qa" ? "qa-specific" : `${classification}-specific`);
 		});
 	}

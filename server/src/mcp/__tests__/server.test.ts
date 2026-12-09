@@ -37,6 +37,7 @@ describe("createMcpServer", () => {
         "report_discovery",
         "claim_bug",
         "prepare_task",
+        "split_task",
         "list_tasks",
         "service_status",
         "search",

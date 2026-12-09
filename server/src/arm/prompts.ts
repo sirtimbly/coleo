@@ -51,6 +51,10 @@ Before making changes, explore the problem space to discover:
 4. **Related Code/Files**: What existing code is relevant to this task?
 5. **Suggested Approach**: What implementation strategy makes sense?
 
+If the work divides into separately verifiable tasks, use 'split_task' after your claim is confirmed.
+Only mark a piece 'blocks_parent' if the original must wait for it. When the split releases the original,
+release your file claims and call 'get_full_briefing' instead of completing it.
+
 ### How to Report Discoveries
 
 Use the 'report_discovery' tool with these kinds:

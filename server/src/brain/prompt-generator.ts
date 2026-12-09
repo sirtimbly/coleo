@@ -1329,7 +1329,8 @@ ${task.description}
 - ${
 		isBugTask
 			? "For bug work, track progress with update_bug_status (not complete_task)."
-			: "Complete the task when done using complete_task"
+			: `If exploration reveals separately verifiable pieces, use split_task after the Brain confirms your claim. Give each piece a key, context, acceptance criteria and outputs. Use blocks_parent only for work the original must wait for, after_parent for a follow-up that needs the original finished, or independent for parallel work. Use depends_on for prerequisite keys within the batch. Retry with the same request_id and identical inputs.
+- If split_task returns parentReleased: true, release your file claims and call get_full_briefing; do not complete the original. Otherwise continue your assignment and call complete_task when done.`
 	}
 - If you need clarification, ask for it
 
