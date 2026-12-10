@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.0 (2026-12-10)
+
+## What's Changed
+* docs(workbench): plan portable resources and independent panels by @sirtimbly in https://github.com/sirtimbly/coleo/pull/115
+* feat(brain): add swarm evaluation and prepared task handoff by @sirtimbly in https://github.com/sirtimbly/coleo/pull/116
+* fix(release): generate notes from merged pull requests by @sirtimbly in https://github.com/sirtimbly/coleo/pull/119
+* fix: enforce draft handoffs and retry failed editor links by @sirtimbly in https://github.com/sirtimbly/coleo/pull/118
+* feat(workbench)!: ship multi-client workspaces and separate operator tools by @sirtimbly in https://github.com/sirtimbly/coleo/pull/123
+* feat: add hosts, harnesses, and service management by @sirtimbly in https://github.com/sirtimbly/coleo/pull/124
+* feat(ops): add local setup and multi-repository onboarding by @sirtimbly in https://github.com/sirtimbly/coleo/pull/125
+* feat(inbox): add reviewed action-oriented catch-ups and operator workflow fixes by @sirtimbly in https://github.com/sirtimbly/coleo/pull/127
+* feat(arms): show launch costs and median task efficiency by @sirtimbly in https://github.com/sirtimbly/coleo/pull/128
+* feat: expand inbox decisions, brain model configuration, and task tooling by @sirtimbly in https://github.com/sirtimbly/coleo/pull/129
+* feat: arms bulk create new tasks by @sirtimbly in https://github.com/sirtimbly/coleo/pull/130
+* feat(web): advanced plan editing by @sirtimbly in https://github.com/sirtimbly/coleo/pull/131
+
+
+**Full Changelog**: https://github.com/sirtimbly/coleo/compare/coleo-v0.14.4...coleo-v1.0.0
+
 ## [0.14.4](https://github.com/sirtimbly/coleo/compare/coleo-v0.14.3...coleo-v0.14.4) (2026-09-18)
 
 
