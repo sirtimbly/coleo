@@ -41,6 +41,7 @@ import type { MailThreadDetail } from '../../../../server/src/workbench/mail-thr
 import type { ResolvedNamedResourceView } from '../../../../server/src/workbench/named-resource-views';
 
 import type { UpstreamReport } from "../../../../server/src/shared/upstream-problems";
+import type { PlanTaskReview } from "../../../../server/src/shared/plan-task-review";
 
 const API_BASE = '/api';
 
@@ -274,7 +275,7 @@ class ApiClient {
   }
 
   async saveProjectSetupFile(data: { path: string; content: string; expectedHash?: string | null; kind: 'plan' | 'template' | 'document' }) {
-    return this.request<{ file: WorkspaceTextFile }>('/project-setup/file', {
+    return this.request<{ file: WorkspaceTextFile; evaluationId?: string; evaluationError?: string }>('/project-setup/file', {
       method: 'PUT',
       body: JSON.stringify(data),
     });
@@ -282,6 +283,12 @@ class ApiClient {
 
   async saveProjectPlanFile(data: { path: string; content: string; expectedHash?: string | null }) {
     return this.saveProjectSetupFile({ ...data, kind: 'plan' });
+  }
+
+  async getSavedPlanEvaluation(id: string, signal: AbortSignal) {
+    return this.request<{ status: 'pending' | 'processing' | 'completed' | 'failed'; error: string | null }>(
+      `/project-setup/evaluations/${encodeURIComponent(id)}`, { signal },
+    );
   }
 
   async prepareProjectPlan(data: { sourcePath: string; content: string; expectedHash?: string | null }) {
@@ -297,15 +304,26 @@ class ApiClient {
     });
   }
 
-  async regenerateAllTasks(explanation: string) {
+  async draftProjectPlan(content: string, goal?: string) {
+    return this.request<{ draft: string; warning?: string }>('/project-setup/draft', {
+      method: 'POST',
+      body: JSON.stringify(goal === undefined ? { content, mode: 'refine' } : { content, goal }),
+    });
+  }
+
+  async previewPlanTasks(signal?: AbortSignal) {
+    return this.request<PlanTaskReview>('/project-setup/task-changes', { signal });
+  }
+
+  async applyPlanTasks(data: { revision: string; replace: boolean; addMissing: boolean; retireIds: string[] }) {
     return this.request<{
       deletedCount: number;
       createdCount: number;
       preservedCompletedCount: number;
-      mode: 'ai' | 'structured';
-    }>('/project-setup/regenerate-tasks', {
+      cancelledCount: number;
+    }>('/project-setup/task-changes', {
       method: 'POST',
-      body: JSON.stringify({ explanation }),
+      body: JSON.stringify(data),
     });
   }
 
@@ -746,7 +764,7 @@ class ApiClient {
   async getBrainStatus() {
     return this.request<{
       brain: {
-        status: string;
+        status: 'stopped' | 'running' | 'paused';
         lastPollAt: string | null;
         pollIntervalMs: number;
         activeArmsCount: number;
@@ -760,6 +778,11 @@ class ApiClient {
           blockedArmCount: number;
           taskCount: number;
 			nextStep: string | null;
+          checkedAt?: string | null;
+          evaluatedAt?: string | null;
+          planSavedAt?: string | null;
+          reused?: boolean;
+          autoDiscover?: boolean;
         };
         modelAccess: {
           status: 'available' | 'blocked' | 'unknown';

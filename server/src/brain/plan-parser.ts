@@ -30,6 +30,11 @@ export interface PlanParseResult {
   errors: string[];
 }
 
+/** Fingerprint the exact set of documents passed to the Brain's planning gate. */
+export function planSnapshotHash(files: ReadonlyArray<{ path: string; hash: string }>): string {
+  return createHash("sha256").update(files.map(file => `${file.path}\0${file.hash}`).join("\0")).digest("hex");
+}
+
 async function readPlanText(filePath: string, workspace?: WorkspaceAccess): Promise<{
   content: string;
   contentHash: string | null;

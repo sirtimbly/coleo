@@ -1,6 +1,106 @@
 import { expect, test } from '@playwright/test';
 import { installMockApi } from './support/fixtures';
 
+test('a new goal opens an unsaved draft and keeps the original revision for Save', async ({ page }) => {
+  await installMockApi(page);
+  const canonicalPlan = { path: '.project/plan.md', content: '# Portal rollout', contentHash: 'original', size: 16, modifiedAt: new Date().toISOString() };
+  await page.route('**/api/project-setup', route => route.fulfill({ json: {
+    required: false, completed: true, canonicalPlan, canonicalTaskCount: 0, taskCount: 0,
+    projectDocuments: [canonicalPlan], projectTree: [canonicalPlan.path], candidates: [], defaultContent: '',
+  } }));
+  const goal = 'Run a staffing study instead.';
+  const draft = '# Staffing study\n\n## Phase 1: Interviews\n### Deliverables\n- [ ] Recruit participants\n';
+  await page.route('**/api/project-setup/draft', route => {
+    expect(route.request().postDataJSON()).toEqual({ goal, content: '# Unsaved portal notes' });
+    return route.fulfill({ json: { draft } });
+  });
+  let saves = 0;
+  await page.route('**/api/project-setup/file', route => {
+    saves++;
+    expect(route.request().postDataJSON()).toMatchObject({ expectedHash: 'original', content: draft });
+    return route.fulfill({ json: { file: { ...canonicalPlan, content: draft, contentHash: 'new' } } });
+  });
+  await page.goto('/setup');
+  const editor = page.getByRole('textbox', { name: 'Markdown file content' });
+  await editor.fill('# Unsaved portal notes');
+  await page.getByRole('button', { name: 'Re-draft Plan', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('What should change?').selectOption('new');
+  await expect(dialog.getByRole('button', { name: 'Create draft' })).toBeDisabled();
+  await dialog.getByLabel('Current goal').fill(goal);
+  await dialog.getByRole('button', { name: 'Create draft' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(editor).toHaveValue(draft);
+  expect(saves).toBe(0);
+  await page.getByRole('button', { name: 'Save & check', exact: true }).click();
+  await expect.poll(() => saves).toBe(1);
+});
+
+for (const accepted of [false, true]) {
+  test(`saving shows the Brain's ${accepted ? 'approval' : 'blocker'} in the editor`, async ({ page }) => {
+    await installMockApi(page);
+    const canonicalPlan = { path: '.project/plan.md', content: '# Plan', contentHash: 'original', size: 6, modifiedAt: new Date().toISOString() };
+    await page.route('**/api/project-setup', route => route.fulfill({ json: {
+      required: false, completed: true, canonicalPlan, canonicalTaskCount: 0, taskCount: 0,
+      projectDocuments: [canonicalPlan], projectTree: [canonicalPlan.path], candidates: [], defaultContent: '',
+    } }));
+    await page.route('**/api/project-setup/file', route => route.fulfill({ json: {
+      file: { ...canonicalPlan, content: route.request().postDataJSON().content, contentHash: 'updated' }, evaluationId: 'this-save',
+    } }));
+    let finish = false;
+    await page.route('**/api/project-setup/evaluations/this-save', route => route.fulfill({ json: finish
+      ? { status: accepted ? 'completed' : 'failed', error: accepted ? null : 'Plan validation failed: identify the verification owner.' }
+      : { status: 'processing', error: null } }));
+    await page.goto('/setup');
+    const editor = page.getByRole('textbox', { name: 'Markdown file content' });
+    await editor.fill('# Revised plan');
+    await page.getByRole('button', { name: 'Save & check', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Brain is evaluating your changes');
+    await page.keyboard.press('Escape');
+    await expect(dialog.getByRole('button', { name: 'Return to editor' })).toBeDisabled();
+    finish = true;
+    await expect(dialog).toContainText(accepted ? 'Plan ready' : 'identify the verification owner');
+    await dialog.getByRole('button', { name: accepted ? 'Done' : 'Return to editor' }).click();
+    await expect(editor).toHaveValue('# Revised plan');
+  });
+}
+
+test('Tasks previews omissions and only cancels the selected task', async ({ page }) => {
+  await installMockApi(page);
+  const manual = { id: 'unrelated', subject: 'Maintain the existing service', source: 'manual', status: 'pending', active: false };
+  const omitted = { ...manual, id: 'old', subject: 'Retire this milestone', source: 'plan' };
+  const working = { ...manual, id: 'working', subject: 'Work already claimed', active: true, status: 'claimed' };
+  let writes = 0;
+  await page.route('**/api/project-setup/task-changes', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: {
+      revision: 'observed', added: [], matching: [], missing: [], omitted: [manual, omitted, working],
+      active: [working], deleteCount: 3, preserveCount: 2, rebuildCount: 1,
+    } });
+    writes++;
+    expect(route.request().postDataJSON()).toEqual({ revision: 'observed', replace: false, addMissing: false, retireIds: ['old'] });
+    return route.fulfill({ json: { createdCount: 0, deletedCount: 0, cancelledCount: 1, preservedCompletedCount: 2 } });
+  });
+  await page.goto('/tasks?plan=review');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Apply selected changes' })).toBeDisabled();
+  await expect(dialog.getByRole('checkbox', { name: /Work already claimed/ })).toBeDisabled();
+  await expect(dialog.getByRole('checkbox', { name: /Maintain the existing service/ })).not.toBeChecked();
+  await dialog.getByRole('checkbox', { name: /Retire this milestone/ }).check();
+  await dialog.getByRole('button', { name: 'Apply selected changes' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Added 0 tasks and cancelled 1.');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Review task changes' })).toBeVisible();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Replace unfinished tasks…' }).click();
+  const reset = page.getByRole('dialog', { name: 'Replace unfinished tasks' });
+  await expect(reset).toContainText('Permanently delete 3');
+  await expect(reset).toContainText('keep 2 completed tasks');
+  await expect(reset).toContainText('Work already claimed');
+  await expect(reset.getByRole('button', { name: 'Replace unfinished tasks' })).toBeDisabled();
+  expect(writes).toBe(1);
+});
+
 for (const unsavedEdits of [false, true]) {
   test(`retries a failed linked file ${unsavedEdits ? 'with unsaved edits' : 'without changing the URL'}`, async ({ page }) => {
     await installMockApi(page);
@@ -81,8 +181,8 @@ for (const saveSucceeds of [false, true]) {
     });
     await retryButton.click();
     await expect.poll(() => confirmations).toBe(1);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    if (saveSucceeds) await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Save & check', exact: true }).click();
+    if (saveSucceeds) await expect(page.getByText('Saved', { exact: true })).toBeVisible();
     else await expect(page.getByRole('alert')).toHaveText('File changed on disk');
     await editor.fill('# Further edits\n');
     await expect(editor).toHaveValue('# Further edits\n');
@@ -172,7 +272,7 @@ for (const openAnotherFile of [false, true]) {
       await expect(retryButton).toHaveCount(0);
     }
     await editor.fill('# Unsaved edits\n');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: openAnotherFile ? 'Save' : 'Save & check', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText('File changed on disk');
     await expect(retryButton).toHaveCount(0);
     await expect(editor).toHaveValue('# Unsaved edits\n');
@@ -217,7 +317,7 @@ test('a cancelled deep link opens after the current document is saved', async ({
   await dialog.dismiss();
   await expect(editor).toHaveValue('# Unsaved plan\n');
   expect(linkedRequests).toBe(0);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save & check', exact: true }).click();
   await expect(editor).toHaveValue(linkedFile.content);
   expect(linkedRequests).toBe(1);
 });
@@ -237,30 +337,29 @@ for (const outcome of ['success', 'fallback', 'error'] as const) {
     let requests = 0;
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
-    await page.route('**/api/project-setup/prepare', async (route) => {
+    await page.route('**/api/project-setup/draft', async (route) => {
+      expect(route.request().postDataJSON()).toEqual({ content: canonicalPlan.content, mode: 'refine' });
       requests += 1;
       await pending;
       await route.fulfill(outcome === 'error'
-        ? { status: 500, json: { error: 'Unable to save the plan' } }
-        : { json: { canonicalPlan, taskCount: 1, mode: outcome === 'success' ? 'ai' : 'structured',
-          ...(outcome === 'fallback' ? { formatterError: 'Plan formatter timed out' } : {}),
+        ? { status: 500, json: { error: 'Draft unavailable' } }
+        : { json: { draft: '# Revised draft',
+          ...(outcome === 'fallback' ? { warning: 'Plan formatter timed out' } : {}),
         } });
     });
     await page.goto('/setup');
-    await page.getByRole('button', { name: 'Prepare tasks', exact: true }).click();
+    await page.getByRole('button', { name: 'Re-draft Plan', exact: true }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: 'Prepare tasks?' })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Re-draft Plan', exact: true })).toBeVisible();
     await expect(dialog.getByRole('progressbar')).toHaveCount(0);
-    await expect(dialog).toContainText('Overwrites .project/plan.md');
-    await expect(dialog).toContainText('it does not add, update, or delete database tasks');
-    await expect(dialog).toContainText('adds or updates tasks in the database');
+    await expect(dialog).toContainText('Your saved plan and task queue stay unchanged.');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect(requests).toBe(0);
-    await page.getByRole('button', { name: 'Prepare tasks', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Confirm overwrite', exact: true }).click();
+    await page.getByRole('button', { name: 'Re-draft Plan', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create draft', exact: true }).click();
     await expect.poll(() => requests).toBe(1);
-    await expect(dialog.getByRole('heading', { name: 'Preparing tasks' })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Drafting plan' })).toBeVisible();
     await expect(dialog.getByRole('progressbar')).toBeVisible();
     await expect(dialog.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
     await expect(dialog.getByText(/dependency order/)).toBeVisible();
@@ -277,15 +376,21 @@ for (const outcome of ['success', 'fallback', 'error'] as const) {
     }
     finish();
     await expect(dialog.getByRole('progressbar')).toHaveCount(0);
-    await expect(dialog.getByRole(outcome === 'success' ? 'status' : 'alert')).toBeVisible();
-    if (outcome === 'success') await expect(dialog).toContainText('Task synchronization is still pending.');
-    if (outcome === 'fallback') await expect(dialog).toContainText('Coleo saved the source plan with local formatting.');
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    if (outcome === 'error') {
+      await expect(dialog.getByRole('alert')).toHaveText('Draft unavailable');
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByLabel('Markdown file content')).toHaveValue(canonicalPlan.content);
+    } else {
+      await expect(page.getByLabel('Markdown file content')).toHaveValue('# Revised draft');
+      await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+      if (outcome === 'fallback') await expect(page.getByText(/Draft used local formatting/)).toBeVisible();
+      page.once('dialog', d => void d.accept());
+    }
     await page.route('**/api/project-setup/file?*', (route) => route.fulfill({ json: {
       file: { ...canonicalPlan, path: '.coleo/src/brain/templates/plan-evaluation-system-prompt.jinja', content: 'Preserve all requirements while organizing the plan.' },
     } }));
-    await page.getByRole('button', { name: 'Prepare tasks', exact: true }).click();
-    await dialog.getByRole('button', { name: 'plan-evaluation instructions', exact: true }).click();
+    await page.getByRole('button', { name: 'Re-draft Plan', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Draft instructions', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByRole('textbox')).toHaveValue('Preserve all requirements while organizing the plan.');
     expect(requests).toBe(1);

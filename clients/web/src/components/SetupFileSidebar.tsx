@@ -12,12 +12,13 @@ interface SetupFileSidebarProps {
   onSelect: (path: string) => boolean;
   onSelectRecent: (path: string) => void;
   onCreate: () => void;
+  hasPlan: boolean;
   busy: boolean;
   hint: string | null;
 }
 
 export function SetupFileSidebar({ paths, selectedPath, recentDocuments, expandedPaths, decoratePath,
-  onSelect, onSelectRecent, onCreate, busy, hint }: SetupFileSidebarProps): React.JSX.Element {
+  onSelect, onSelectRecent, onCreate, hasPlan, busy, hint }: SetupFileSidebarProps): React.JSX.Element {
   const id = useId();
   const [view, setView] = useState<'files' | 'recent'>('files');
   const [query, setQuery] = useState('');
@@ -65,7 +66,9 @@ export function SetupFileSidebar({ paths, selectedPath, recentDocuments, expande
     </div>
     {hint ? <p className="setup-browser-hint" role="status">{hint}</p> : null}
     <footer className="setup-browser-footer">
-      <button type="button" onClick={onCreate} disabled={busy}><FilePlus2 size={14} /> New plan</button>
+      <button type="button" onClick={onCreate} disabled={busy || (hasPlan && selectedPath === '.project/plan.md')}>
+        <FilePlus2 size={14} /> {hasPlan ? 'Open project plan' : 'Create plan'}
+      </button>
       <span>{matchingPaths.length.toLocaleString()} files</span>
     </footer>
   </aside>;

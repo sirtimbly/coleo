@@ -264,6 +264,7 @@ export const BRAIN_RESPONSIBILITIES: BrainResponsibility[] = [
     "actions": [],
     "templates": [
       "plan-evaluation-system-prompt.jinja",
+      "plan-new-goal-system-prompt.jinja",
       "plan-evaluation-user-prompt.jinja",
       "plan-readiness-system-prompt.jinja"
     ]

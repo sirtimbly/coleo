@@ -685,7 +685,7 @@ export async function startServer(configOverrides?: Partial<ApiConfig>): Promise
       // can exceed Bun's maximum socket idle timeout for large plan rewrites.
       if (req.method === "POST" && [
         "/api/project-setup/prepare",
-        "/api/project-setup/regenerate-tasks",
+        "/api/project-setup/draft",
       ].includes(url.pathname)) {
         server.timeout(req, 0);
       }

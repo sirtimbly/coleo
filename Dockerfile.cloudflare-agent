@@ -5,6 +5,7 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY clients/web/package.json ./clients/web/package.json
 RUN bun install --frozen-lockfile --production
+COPY server/package.json ./server/package.json
 COPY server/src ./server/src
 RUN mkdir -p dist \
     && bun build server/src/agent/cloudflare-entry.ts \

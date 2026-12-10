@@ -173,15 +173,15 @@ function previewWidget(widgetId: string): ReactNode {
 	}
 
 	if (widgetId === "plan-documents.save") {
-		return <Button size="sm" variant="outline"><Save className="h-3.5 w-3.5" />Save</Button>;
+		return <Button size="sm" variant="primary"><Save className="h-3.5 w-3.5" />Save &amp; check</Button>;
 	}
 
 	if (widgetId === "plan-documents.prepare-tasks") {
-		return <Button size="sm" variant="primary"><Sparkles className="h-3.5 w-3.5" />Prepare tasks</Button>;
+		return <Button size="sm" variant="outline"><Sparkles className="h-3.5 w-3.5" />Re-draft Plan</Button>;
 	}
 
-	if (widgetId === "plan-documents.regenerate-tasks") {
-		return <Button size="sm" variant="outline" className="border-warning/50 text-warning"><RefreshCw className="h-3.5 w-3.5" />Regenerate All Tasks</Button>;
+	if (widgetId === "tasks.plan-actions") {
+		return <><Button size="sm" variant="outline">Review task changes</Button><Button size="sm" variant="ghost">More</Button></>;
 	}
 
 	if (widgetId === "collection.configure" || widgetId.endsWith(".facet") || widgetId.endsWith(".scope")) {

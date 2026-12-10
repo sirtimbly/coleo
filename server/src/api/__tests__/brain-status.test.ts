@@ -11,6 +11,7 @@ import { createBrainRoutes } from "../routes/brain";
 function createTestDb(): Database {
   const db = new Database(":memory:");
   db.exec(`
+    CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE brain_state (
       id INTEGER PRIMARY KEY,
       status TEXT NOT NULL,

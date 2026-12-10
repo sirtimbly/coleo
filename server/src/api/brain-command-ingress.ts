@@ -3,6 +3,9 @@ import { randomUUID } from "crypto";
 import { recordDeadLetterMessage } from "../db/state";
 import { createCommandEnvelope, type CommandEnvelope } from "../nats/command-types";
 import { isBrainInboxMessageType, validateBrainInboxPayload } from "../types/brain-inbox";
+import { getNatsManager } from "../nats/server";
+import { publishCommandEnvelope } from "../nats/command-stream";
+import { HttpError } from "./middleware";
 
 export type CommandIngressSource = "api_queue" | "api_publish" | "jetstream_projector";
 
@@ -34,6 +37,22 @@ export function normalizeCommandEnvelope(body: CommandEnvelopeBody): CommandEnve
     createdAt: body.createdAt,
     schemaVersion: body.schemaVersion,
   });
+}
+
+export async function ingestCommand(db: Database, body: CommandEnvelopeBody, source: CommandIngressSource): Promise<{ id: string }> {
+  const envelope = normalizeCommandEnvelope(body);
+  const invalid = validateAndRecordCommandEnvelope(db, envelope, source);
+  if (invalid) throw HttpError.badRequest(invalid);
+  const connection = getNatsManager()?.getConnection();
+  if (!connection) throw HttpError.internal("NATS connection unavailable for command publish");
+  try {
+    await publishCommandEnvelope(connection, envelope);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("max payload")) throw HttpError.badRequest(message);
+    throw HttpError.internal(`JetStream command publish failed: ${message}`);
+  }
+  return { id: envelope.id };
 }
 
 export function validateCommandEnvelope(envelope: CommandEnvelope): string | null {

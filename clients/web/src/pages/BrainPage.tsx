@@ -5,8 +5,10 @@
  * to that live, searchable Brain facet instead of maintaining a second feed.
  */
 import { useEffect, useState, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Edit2, ExternalLink, Inbox, Play, RefreshCw, Save, Square, X } from 'lucide-react';
 import { api } from '@/lib';
+import { brainKeys } from '@/lib/queryKeys';
 import { BrainResponsibilities } from './BrainResponsibilities';
 import { BrainSwarmControls } from './BrainSwarmControls';
 import type { BrainConfigResponse, BrainModel } from '@/lib';
@@ -22,32 +24,7 @@ import {
   WorkbenchSurface,
 } from '@/design-system/WorkbenchSurface';
 
-interface BrainStatus {
-  status: 'stopped' | 'running' | 'paused';
-  lastPollAt: string | null;
-  pollIntervalMs: number;
-  activeArmsCount: number;
-  pendingTasksCount: number;
-  completedToday: number;
-  uptime: number | null;
-  plan: {
-    status: 'blocked' | 'healthy' | 'pending';
-    detail: string;
-    blockedTaskCount: number;
-    blockedArmCount: number;
-    taskCount: number;
-    nextStep: string | null;
-  };
-  modelAccess: {
-    status: 'available' | 'blocked' | 'unknown';
-    issueCode: 'insufficient_credits' | null;
-    provider: string | null;
-    message: string | null;
-    actionLabel: string | null;
-    actionUrl: string | null;
-    checkedAt: string | null;
-  };
-}
+type BrainStatus = Awaited<ReturnType<typeof api.getBrainStatus>>['brain'];
 
 type Navigate = (pathname: string, search?: string) => void;
 
@@ -115,7 +92,8 @@ function ModelAccessAlert({ modelAccess }: { modelAccess: BrainStatus['modelAcce
   );
 }
 
-function PlanningGateAlert({ plan, onNavigate }: { plan: BrainStatus['plan']; onNavigate: Navigate }) {
+function PlanningGateAlert({ status, onNavigate }: { status: BrainStatus; onNavigate: Navigate }) {
+  const { plan } = status;
   if (plan.status !== 'blocked') return null;
   const blocked = [
     plan.blockedArmCount ? `${plan.blockedArmCount} Arm${plan.blockedArmCount === 1 ? '' : 's'}` : null,
@@ -130,10 +108,22 @@ function PlanningGateAlert({ plan, onNavigate }: { plan: BrainStatus['plan']; on
           <p className="font-medium text-warning">Project plan needs attention</p>
           <p className="mt-1 text-sm text-foreground">{plan.detail}</p>
           {plan.nextStep ? <p className="mt-2 text-sm font-medium text-foreground">{plan.nextStep}</p> : null}
+          <p className="mt-2 text-sm text-foreground">{status.status !== 'running'
+            ? 'Start or resume the Brain to check saved changes.'
+            : plan.autoDiscover === false
+              ? 'Automatic discovery is off. Use Save & check in the plan editor to request a review.'
+              : 'Use Save & check in the plan editor. Changes made outside the editor are checked on the next poll.'}
+          </p>
+          <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+            {plan.planSavedAt && <p>Checked copy of .project/plan.md: saved {new Date(plan.planSavedAt).toLocaleString()}</p>}
+            {plan.evaluatedAt && <p>Evaluation started: {new Date(plan.evaluatedAt).toLocaleString()}</p>}
+            <p>Last gate check: {plan.checkedAt ? new Date(plan.checkedAt).toLocaleString() : 'Not reported'}
+              {plan.reused && ' · Plan content unchanged; the Brain kept the previous result.'}</p>
+          </div>
           {blocked ? <p className="mt-1 text-xs text-muted-foreground">{blocked} waiting for recovery.</p> : null}
         </div>
       </div>
-      <NavigationButton size="sm" onPress={() => onNavigate('/setup', '?path=.project%2Fplan.md')}>
+      <NavigationButton size="sm" onPress={() => onNavigate('/setup', '?file=.project%2Fplan.md')}>
         Review plan
       </NavigationButton>
     </div>
@@ -204,7 +194,7 @@ function BrainStatusSection({
               <p className="min-w-0 flex-1 text-sm text-muted-foreground break-words">
                 {status?.plan?.detail || (status?.plan?.status === 'healthy' ? 'Project plan ready' : status?.plan?.status === 'pending' ? 'Project plan not ready' : 'Plan status unavailable')}
               </p>
-              <NavigationButton size="sm" onPress={() => onNavigate('/setup', '?path=.project%2Fplan.md')}>
+              <NavigationButton size="sm" onPress={() => onNavigate('/setup', '?file=.project%2Fplan.md')}>
                 Edit plan
               </NavigationButton>
             </div>
@@ -391,7 +381,12 @@ export function BrainPage() {
     openWorkspaceRoute({ pathname, search }, 'focus');
   }, [openWorkspaceRoute]);
 
-  const [status, setStatus] = useState<BrainStatus | null>(null);
+  const statusQuery = useQuery({
+    queryKey: brainKeys.status(),
+    queryFn: async () => (await api.getBrainStatus()).brain,
+    refetchInterval: 5000,
+  });
+  const status = statusQuery.data ?? null;
   const [config, setConfig] = useState<BrainConfigResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -401,8 +396,7 @@ export function BrainPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [statusRes, configRes, modelsRes] = await Promise.all([
-        api.getBrainStatus(),
+      const [configRes, modelsRes] = await Promise.all([
         api.getBrainModelConfig(),
         api.getBrainModels()
           .then((response) => ({ ...response, error: null }))
@@ -411,7 +405,6 @@ export function BrainPage() {
             error: modelsError instanceof Error ? modelsError.message : 'Failed to load provider models',
           })),
       ]);
-      setStatus(statusRes.brain as BrainStatus);
       setConfig(configRes.brain);
       setBrainModels(modelsRes.models);
       setBrainModelsError(modelsRes.error);
@@ -428,14 +421,14 @@ export function BrainPage() {
   }, [loadData]);
 
   const handleRefresh = async () => {
-    await loadData();
+    await Promise.all([statusQuery.refetch(), loadData()]);
   };
 
   const handleStart = async () => {
     setActionLoading('start');
     try {
       await api.startBrain();
-      await loadData();
+      await statusQuery.refetch();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to start brain');
     } finally {
@@ -448,7 +441,7 @@ export function BrainPage() {
     setActionLoading('stop');
     try {
       await api.stopBrain();
-      await loadData();
+      await statusQuery.refetch();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to stop brain');
     } finally {
@@ -456,13 +449,13 @@ export function BrainPage() {
     }
   };
 
-  if (error) {
+  if (error || (statusQuery.error && !status)) {
     return (
       <div className="p-8">
         <WorkbenchSurface className="border-danger">
           <WorkbenchEmptyState
             title="Unable to load the Brain"
-            description={`${error}. Make sure the API server is running.`}
+            description={`${error ?? statusQuery.error?.message}. Make sure the API server is running.`}
           />
         </WorkbenchSurface>
       </div>
@@ -493,11 +486,12 @@ export function BrainPage() {
       <div data-testid="brain-content" className="min-h-0 flex-1 space-y-4 overflow-auto p-4">
         <BrainResponsibilities config={config} onSaved={setConfig}>
         {status?.modelAccess ? <ModelAccessAlert modelAccess={status.modelAccess} /> : null}
-        {status ? <PlanningGateAlert plan={status.plan} onNavigate={navigate} /> : null}
+        {statusQuery.error && status && <p role="status">Could not refresh Brain status. Showing the last response.</p>}
+        {status ? <PlanningGateAlert status={status} onNavigate={navigate} /> : null}
 
         <BrainStatusSection
           status={status}
-          isLoading={loading}
+          isLoading={loading || statusQuery.isPending}
           actionLoading={actionLoading}
           onStart={handleStart}
           onStop={handleStop}

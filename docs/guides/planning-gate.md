@@ -23,7 +23,9 @@ Before opening the gate, the Brain evaluates:
 
 Coleo does not read source-file contents for the workspace inventory. Filenames and Git state are hints only; the planner must not claim that an implementation exists based on a filename.
 
-The planner preserves requirements and commentary while adding implied prerequisite, architecture, setup, integration, validation, and delivery work. If an important choice cannot be inferred safely, it adds an early decision task instead of silently selecting a stack.
+The readiness check assesses whether the next unfinished work can begin. It
+reports missing prerequisites or decisions without rewriting the saved plan.
+To draft or revise the plan before checking it, see [How planning works](./how-planning-works).
 
 ## Gate lifecycle
 
@@ -59,8 +61,13 @@ The model messages are user-editable Jinja templates:
 
 - `.coleo/src/brain/templates/plan-evaluation-system-prompt.jinja`
 - `.coleo/src/brain/templates/plan-evaluation-user-prompt.jinja`
+- `.coleo/src/brain/templates/plan-new-goal-system-prompt.jinja`
+- `.coleo/src/brain/templates/plan-readiness-system-prompt.jinja`
 
-The template manager copies packaged defaults into the project without overwriting local edits. The system template controls planning policy. The user template controls how the plan, linked documents, Git status, and filename inventory are presented.
+These paths are in the Coleo runtime directory (`COLEO_DIR`, normally `.coleo/`).
+Coleo seeds missing templates and preserves local edits. Refining a plan,
+drafting from a new goal, and checking readiness use different system prompts.
+The user template supplies the plan and workspace context.
 
 ## Requirements
 

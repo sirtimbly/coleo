@@ -15,6 +15,9 @@ project state, the Brain plans and coordinates work, and Arm Hosts run agents ne
 your repository. Choose the interface you prefer: CLI, Python/Textual terminal UI,
 Swift/macOS app, or browser. All are clients of the same API.
 
+**Already installed?** Jump to [How planning works](./how-planning-works#create-your-first-plan)
+to turn your first goal into a plan and get it checked by the Brain.
+
 Setup always includes the CLI. Its checklist lets you add any combination of the
 terminal UI, browser client, and native app.
 
@@ -74,11 +77,11 @@ These commands discover your workspace from nested directories. Status shows the
 selected server and next useful action; configuration inspection explains its
 source without exposing credentials.
 
-## Give Coleo its first task
+## Put your plan to work
 
-Open your selected client (I strongly recommend starting with the Web UI), review your project's direction and plan, and follow
-the [Task workflow](./task-workflow). The [Planning gate](./planning-gate) explains
-why agent work waits until project planning succeeds.
+Start with [How planning works](./how-planning-works) in the web client. Once
+the Brain accepts your plan, follow a task from the queue to completion in
+[Task Workflow](./task-workflow).
 
 For container deployment, use the [Docker guide](./docker). For component
 boundaries and access controls, see [Components](../architecture/components) and

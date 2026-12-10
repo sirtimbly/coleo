@@ -10,7 +10,6 @@ export { StatusBadge } from './StatusBadge';
 export { Card, CardHeader, CardTitle, CardContent, CardDescription } from './Card';
 export { MessageComposer } from './MessageModal';
 export { TaskModal } from './TaskModal';
-export { RegenerateTasksModal } from './RegenerateTasksModal';
 export { BugModal } from './BugModal';
 export { ToastProvider, ToastContainer } from '../lib/toast.tsx';
 export { TaskDiscussionPanel } from './TaskDiscussionPanel';

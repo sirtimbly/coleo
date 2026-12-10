@@ -38,13 +38,7 @@ import {
 } from "../../types/brain-inbox";
 import { assignTaskToArm, updateInfrastructureHealth } from "../../db/transactions";
 import type { TaskAttachment } from "../../types";
-import { getNatsManager } from "../../nats/server";
-import { publishCommandEnvelope } from "../../nats/command-stream";
-import {
-  normalizeCommandEnvelope,
-  validateAndRecordCommandEnvelope,
-  type CommandIngressSource,
-} from "../brain-command-ingress";
+import { ingestCommand } from "../brain-command-ingress";
 import {
   executeWorkspaceOperation,
   parseWorkspaceOperation,
@@ -75,6 +69,7 @@ interface AssignTaskRequestBody {
 }
 
 interface InfrastructureHealthRequestBody {
+  acceptedPlan?: import("../../shared/plan-task-review").AcceptedPlan;
   components: Array<{
     component: string;
     healthy: boolean;
@@ -98,6 +93,11 @@ export interface BrainStatus {
     blockedArmCount: number;
     taskCount: number;
 		nextStep: string | null;
+		checkedAt: string | null;
+		planSavedAt: string | null;
+		evaluatedAt: string | null;
+		reused: boolean;
+		autoDiscover: boolean;
   };
   modelAccess: {
     status: "available" | "blocked" | "unknown";
@@ -168,40 +168,6 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
     });
   });
 
-  const publishCommandToJetStream = async (
-    envelope: ReturnType<typeof normalizeCommandEnvelope>,
-  ): Promise<void> => {
-    const natsManager = getNatsManager();
-    const connection = natsManager?.getConnection();
-    if (!connection) {
-      throw HttpError.internal("NATS connection unavailable for command publish");
-    }
-    try {
-      await publishCommandEnvelope(connection, envelope);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("max payload")) {
-        throw HttpError.badRequest(message);
-      }
-      throw HttpError.internal(`JetStream command publish failed: ${message}`);
-    }
-  };
-
-  const ingestCommand = async (
-    db: Database,
-    body: CommandPublishRequestBody,
-    source: CommandIngressSource,
-  ): Promise<{ id: string }> => {
-    const envelope = normalizeCommandEnvelope(body);
-    const validationError = validateAndRecordCommandEnvelope(db, envelope, source);
-    if (validationError) {
-      throw HttpError.badRequest(validationError);
-    }
-
-    await publishCommandToJetStream(envelope);
-    return { id: envelope.id };
-  };
-
   app.use("*", async (c, next) => {
     c.set("coleoDir", options.coleoDir ?? getColeoDir());
     await next();
@@ -226,21 +192,29 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
       "SELECT COUNT(*) AS count FROM tasks WHERE source_type = 'plan'",
     ).get() as { count: number } | null;
 		const planningGate = db.query(`
-			SELECT healthy, error
+			SELECT healthy, error, last_check
 			FROM infrastructure_health
 			WHERE component = 'brain_planning_gate'
-		`).get() as { healthy: number; error: string | null } | null;
+		`).get() as { healthy: number; error: string | null; last_check: string } | null;
+		const autoDiscover = db.query<{ value: string }, []>("SELECT value FROM config WHERE key='task_auto_discover'").get();
 
     const blockedTaskCount = blockedPlanTasks?.count || 0;
     const blockedArmCount = blockedPlanArms?.count || 0;
     const planTaskCount = planTasks?.count || 0;
 		let gateDetail = "";
 		let gateNextStep: string | null = null;
+		let planSavedAt: string | null = null;
+		let evaluatedAt: string | null = null;
+		let reused = false;
 		if (planningGate?.healthy === 0 && planningGate.error) {
 			try {
-				const parsed = JSON.parse(planningGate.error) as { detail?: unknown; nextStep?: unknown };
+				const parsed = JSON.parse(planningGate.error) as { detail?: unknown; nextStep?: unknown;
+					planSavedAt?: unknown; evaluatedAt?: unknown; reused?: unknown };
 				gateDetail = typeof parsed.detail === "string" ? parsed.detail : planningGate.error;
 				gateNextStep = typeof parsed.nextStep === "string" ? parsed.nextStep : null;
+				planSavedAt = typeof parsed.planSavedAt === "string" ? parsed.planSavedAt : null;
+				evaluatedAt = typeof parsed.evaluatedAt === "string" ? parsed.evaluatedAt : null;
+				reused = parsed.reused === true;
 			} catch {
 				gateDetail = planningGate.error;
 			}
@@ -319,6 +293,8 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
         blockedArmCount,
         taskCount: planTaskCount,
 			nextStep: gateNextStep,
+			checkedAt: planningGate?.last_check ?? null, planSavedAt, evaluatedAt, reused,
+			autoDiscover: (autoDiscover?.value ?? "true").toLowerCase() === "true",
       },
       modelAccess,
     };
@@ -624,6 +600,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
     const limit = Math.min(parseInt(c.req.query("limit") || "500", 10), 1000);
 
     const rows = getPendingMessages(db, to)
+      .filter((message) => message.type !== "review_saved_plan")
       .slice(0, limit)
       .map((message) => ({
         id: message.id,
@@ -1290,7 +1267,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
       throw HttpError.badRequest("components must be an array");
     }
 
-    const result = await updateInfrastructureHealth(db, body.components);
+    const result = await updateInfrastructureHealth(db, body.components, body.acceptedPlan);
 		if (body.components.some((component) =>
 			component.component === "brain_model_api" || component.component === "brain_planning_gate"
 		)) {

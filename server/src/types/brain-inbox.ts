@@ -1,6 +1,7 @@
 import type { MessageType } from "./index";
 
 export const BRAIN_INBOX_MESSAGE_TYPES = [
+	"review_saved_plan",
 	"task_assignment",
 	"task_complete",
 	"task_validation",
@@ -65,6 +66,9 @@ export function validateBrainInboxPayload(type: BrainInboxMessageType, payload: 
 	}
 
 	switch (type) {
+		case "review_saved_plan":
+			return typeof payload.contentHash === "string" && /^[a-f0-9]{64}$/.test(payload.contentHash)
+				? null : "review_saved_plan requires a SHA-256 contentHash";
 		case "task_assignment":
 			if (!hasString(payload, "taskId")) return "task_assignment requires payload.taskId";
 			if (!hasString(payload, "action")) return "task_assignment requires payload.action";

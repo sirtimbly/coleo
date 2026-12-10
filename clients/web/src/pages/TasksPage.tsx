@@ -26,6 +26,7 @@ import {
 	ExternalLink,
 } from "lucide-react";
 import { Button, Chip, Card, Dropdown, Label, Separator } from "@heroui/react";
+import { PlanTaskReviewDialog } from "@/components/PlanTaskReviewDialog";
 import { AdaptiveCardView, DeferredAdaptiveCardView } from "@/adaptive-cards/AdaptiveCardView";
 import {
 	BRAIN_CARD_CREATOR,
@@ -465,7 +466,7 @@ export function TasksPage() {
 	const isWorkspacePanel = useIsWorkspacePanel();
 	const openWorkspaceRoute = useWorkspaceOpenRoute();
 	const closeWorkspaceRoute = useWorkspaceCloseRoute('/tasks');
-	const [searchParams] = useWorkspaceSearchParams();
+	const [searchParams, setSearchParams] = useWorkspaceSearchParams();
 	const isNewTaskPage = searchParams.get("new") === "1";
 	usePageTitle(isNewTaskPage ? 'Coleo Observatory - New Task' : 'Coleo Observatory - Tasks');
 
@@ -998,6 +999,28 @@ export function TasksPage() {
 		updateTask({ id: taskId, updates: { priority: newPriority } });
 	};
 
+	const planAction = searchParams.get("plan");
+	const setPlanAction = (action: "review" | "replace" | null) => {
+		const params = new URLSearchParams(searchParams);
+		if (action) params.set("plan", action);
+		else params.delete("plan");
+		setSearchParams(params, { replace: true });
+	};
+	const planActions = <>
+		<Button size="sm" variant="outline" onPress={() => setPlanAction("review")}>Review task changes</Button>
+		<Dropdown>
+			<Button size="sm" variant="ghost">More</Button>
+			<Dropdown.Popover placement="bottom end">
+				<Dropdown.Menu aria-label="More task actions" onAction={() => setPlanAction("replace")}>
+					<Dropdown.Item id="replace" variant="danger">Replace unfinished tasks…</Dropdown.Item>
+				</Dropdown.Menu>
+			</Dropdown.Popover>
+		</Dropdown>
+	</>;
+	const planDialog = (planAction === "review" || planAction === "replace") && (
+		<PlanTaskReviewDialog key={planAction} replace={planAction === "replace"} onClose={() => setPlanAction(null)}
+			onChanged={() => void queryClient.invalidateQueries({ queryKey: tasksKeys.all() })} />
+	);
 	if (isWorkspacePanel || searchParams.has("task")) {
 		if (!selectedTask) {
 			return (
@@ -1027,6 +1050,7 @@ export function TasksPage() {
 							extensionWidgets={{
 								"tasks.drafts-only": draftFilterControl,
 								"tasks.workflow-help": <TaskWorkflowHelp />,
+								"tasks.plan-actions": planActions,
 								"tasks.row-formatting": display.mode === "grid" ? taskGridControls : null,
 							}}
 						/>
@@ -1063,6 +1087,7 @@ export function TasksPage() {
 						</div>
 					</div>
 					{taskViewConfigurator}
+					{planDialog}
 					{taskModal}
 				</>
 			);
@@ -1155,6 +1180,7 @@ export function TasksPage() {
 				extensionWidgets={{
 					"tasks.drafts-only": draftFilterControl,
 					"tasks.workflow-help": <TaskWorkflowHelp />,
+					"tasks.plan-actions": planActions,
 					"tasks.row-formatting": display.mode === "grid" ? taskGridControls : null,
 				}}
 			/>
@@ -1341,6 +1367,7 @@ export function TasksPage() {
 			</div>
 
 			{taskViewConfigurator}
+			{planDialog}
 
 				{taskModal}
 
