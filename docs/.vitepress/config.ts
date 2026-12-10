@@ -51,6 +51,7 @@ export default defineConfig({
 						{ text: "Getting Started", link: "/guides/getting-started" },
 						{ text: "Setup Wizard", link: "/guides/setup" },
 						{ text: "Component Installation", link: "/guides/installation" },
+						{ text: "How planning works", link: "/guides/how-planning-works" },
 						{ text: "Task Workflow", link: "/guides/task-workflow" },
 						{ text: "Planning Gate", link: "/guides/planning-gate" },
 						{ text: "CLI", link: "/guides/cli" },

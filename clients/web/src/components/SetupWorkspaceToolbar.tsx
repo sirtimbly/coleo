@@ -1,5 +1,5 @@
 import { Button } from '@heroui/react';
-import { CircleHelp, Eye, LoaderCircle, RefreshCw, Save, Sparkles } from 'lucide-react';
+import { CircleHelp, Eye, LoaderCircle, Save, Sparkles } from 'lucide-react';
 
 import { ToolbarTemplateRow } from '@/design-system/toolbar-template';
 import { ToolbarToggleButton } from '@/design-system/toolbar-toggle-button';
@@ -17,10 +17,8 @@ export function SetupWorkspaceToolbar({
   dirty,
   saving,
   preparing,
-  hasContent,
   previewOpen,
   onFileScopeChange,
-  onRegenerate,
   onHelp,
   onSave,
   onPrepare,
@@ -34,10 +32,8 @@ export function SetupWorkspaceToolbar({
   dirty: boolean;
   saving: boolean;
   preparing: boolean;
-  hasContent: boolean;
   previewOpen: boolean;
   onFileScopeChange: (scope: SetupFileScope) => void;
-  onRegenerate: () => void;
   onHelp: () => void;
   onSave: () => void;
   onPrepare: () => void;
@@ -64,33 +60,21 @@ export function SetupWorkspaceToolbar({
         <option value="all">All files</option>
       </select>
     ),
-    'plan-documents.regenerate-tasks': isCanonicalPlan ? (
-      <Button
-        variant="outline"
-        size="sm"
-        onPress={onRegenerate}
-        isDisabled={saving || preparing}
-        className="h-8 px-2.5 text-xs font-normal"
-        aria-label="Regenerate All Tasks"
-      >
-        <RefreshCw className="h-4 w-4" /> Regenerate
-      </Button>
-    ) : null,
     'plan-documents.help': (
       <Button isIconOnly size="sm" variant="ghost" aria-label="Show setup help" onPress={onHelp}>
         <CircleHelp className="h-4 w-4" />
       </Button>
     ),
     'plan-documents.save': (
-      <Button size="sm" variant="outline" onPress={onSave} isDisabled={readOnly || !dirty || saving || preparing}>
+      <Button size="sm" variant={dirty ? 'primary' : 'outline'} onPress={onSave} isDisabled={readOnly || (!isCanonicalPlan && !dirty) || saving || preparing}>
         {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-        {saving ? 'Saving…' : 'Save'}
+        {saving ? 'Saving…' : isCanonicalPlan ? 'Save & check' : 'Save'}
       </Button>
     ),
     'plan-documents.prepare-tasks': isCanonicalPlan ? (
-      <Button size="sm" variant="primary" onPress={onPrepare} isDisabled={!hasContent || saving || preparing}>
+      <Button size="sm" variant="outline" onPress={onPrepare} isDisabled={saving || preparing}>
         {preparing ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-        {preparing ? 'Preparing…' : 'Prepare tasks'}
+        {preparing ? 'Drafting…' : 'Re-draft Plan'}
       </Button>
     ) : null,
     'plan-documents.preview': isMarkdown ? (

@@ -131,7 +131,10 @@ export function parseToolbarTemplate(
 		if (!Array.isArray(rowValue.items)) throw new Error(`${path}.items must be an array`);
 
 		const itemIds = new Set<string>();
-		const items = rowValue.items.map((itemValue, itemIndex) => {
+		// Remove the retired editor action without discarding the rest of a customized toolbar.
+		const currentItems = rowValue.items.filter(item => !(screenId === "plan-documents" &&
+			isRecord(item) && item.kind === "widget" && item.widget === "plan-documents.regenerate-tasks"));
+		const items = currentItems.map((itemValue, itemIndex) => {
 			const item = parseToolbarItem(itemValue, `${path}.items[${itemIndex}]`, allowedWidgets);
 			if (itemIds.has(item.id)) {
 				throw new Error(`${path}.items[${itemIndex}].id must be unique within its row`);
@@ -238,7 +241,6 @@ export const DEFAULT_TOOLBAR_TEMPLATES = {
 					{ id: "primary-spacer", kind: "spacer" },
 					{ id: "document-status", kind: "widget", widget: "plan-documents.document-status" },
 					{ id: "preview", kind: "widget", widget: "plan-documents.preview" },
-					{ id: "regenerate", kind: "widget", widget: "plan-documents.regenerate-tasks" },
 					{ id: "prepare", kind: "widget", widget: "plan-documents.prepare-tasks" },
 					{ id: "save", kind: "widget", widget: "plan-documents.save" },
 					{ id: "help", kind: "widget", widget: "plan-documents.help" },
@@ -262,6 +264,7 @@ export const DEFAULT_TOOLBAR_TEMPLATES = {
 					{ id: "drafts", kind: "widget", widget: "tasks.drafts-only" },
 					{ id: "primary-spacer", kind: "spacer" },
 					{ id: "help", kind: "widget", widget: "tasks.workflow-help" },
+					{ id: "plan-tasks", kind: "widget", widget: "tasks.plan-actions" },
 					{ id: "refresh", kind: "widget", widget: "sheet.refresh" },
 					{ id: "create", kind: "widget", widget: "sheet.create" },
 				],

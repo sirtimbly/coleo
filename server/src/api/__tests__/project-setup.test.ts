@@ -1,6 +1,8 @@
 import { acquirePlanEvaluation } from "../../project-setup/evaluation-lock";
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { updateInfrastructureHealth } from "../../db/transactions";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +25,7 @@ import {
 function createTestDb(): Database {
 	const db = new Database(":memory:");
 	db.exec(`
+		CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT);
 		CREATE TABLE tasks (
 			id TEXT PRIMARY KEY,
 			subject TEXT NOT NULL,
@@ -43,7 +46,10 @@ function createTestDb(): Database {
 			metadata TEXT DEFAULT '{}',
 			created_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL,
-			completed_at TEXT
+			completed_at TEXT,
+			blocked_at TEXT, blocked_reason TEXT, blocked_category TEXT, blocked_recheck_at TEXT,
+			blocked_last_checked_at TEXT, blocked_review_count INTEGER, blocked_needs_human INTEGER,
+			blocked_human_notified_at TEXT, blocked_review_arm_id TEXT, blocked_review_started_at TEXT
 		);
 		CREATE TABLE arms (
 			id TEXT PRIMARY KEY,
@@ -73,7 +79,6 @@ describe("project setup routes", () => {
 	let root: string;
 	let db: Database;
 	let app: Hono<{ Variables: { db: Database } }>;
-	let formatterGuidance: string | undefined;
 	let formatterError: string | undefined;
 	let formatterCalls = 0;
 	let formatterEffect: (() => Promise<void>) | undefined;
@@ -81,7 +86,6 @@ describe("project setup routes", () => {
 	beforeEach(async () => {
 		root = await mkdtemp(join(tmpdir(), "coleo-project-setup-api-"));
 		db = createTestDb();
-		formatterGuidance = undefined;
 		formatterError = undefined;
 		formatterCalls = 0;
 		formatterEffect = undefined;
@@ -94,10 +98,9 @@ describe("project setup routes", () => {
 		app.route("/api/project-setup", createProjectSetupRoutes({
 			workspace: new LocalWorkspaceAccess(root),
 			coleoDir: join(root, ".coleo"),
-			formatter: async (content, _sourcePath, guidance) => {
+			formatter: async (content) => {
 				formatterCalls += 1;
 				await formatterEffect?.();
-				formatterGuidance = guidance;
 				return {
 				mode: "structured",
 				formatterError,
@@ -107,6 +110,39 @@ describe("project setup routes", () => {
 				};
 			},
 		}));
+	});
+
+	it("drafts from a changed goal without preserving obsolete phases or writing the plan", async () => {
+		const previous = "# Legacy portal\n\n## Phase 1: Billing\n### Deliverables\n- [x] Implement invoices\n\n## Phase 2: Tax integration\n";
+		const goal = "Interview five customers about weekend staffing.";
+		const draft = "# Staffing study\n\n## Phase 1: Interviews\n### Deliverables\n- [ ] Recruit five participants\n";
+		const workspace = new LocalWorkspaceAccess(root);
+		await workspace.writeText(".project/plan.md", previous);
+		await mkdir(join(root, ".coleo"), { recursive: true });
+		await writeFile(join(root, ".coleo/config.toml"), '[brain]\napi_key = "test-key"\n');
+		const request = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: RequestInfo | URL, init?: RequestInit) => {
+			const { messages } = JSON.parse(String(init?.body));
+			expect(messages[0].content).toContain("supersedes conflicting objectives");
+			expect(messages[0].content).not.toContain("Return JSON with a phases array");
+			expect(messages[1].content).toContain("Tax integration");
+			expect(messages[1].content).toContain(goal);
+			return Response.json({ choices: [{ message: { content: draft } }] });
+		}, { preconnect: fetch.preconnect }));
+		const generate = (goal: string) => app.request("/api/project-setup/draft", {
+			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: previous, goal }),
+		});
+		try {
+			expect((await generate("  ")).status).toBe(400);
+			expect((await generate("x".repeat(4001))).status).toBe(400);
+			const response = await generate(goal);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ draft });
+			expect(request).toHaveBeenCalledTimes(1);
+			request.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "# Missing deliverables" } }] }));
+			expect((await generate(goal)).status).toBe(400);
+			expect((await workspace.readText(".project/plan.md"))?.content).toBe(previous);
+			expect(db.query("SELECT count(*) AS n FROM tasks").get()).toEqual({ n: 0 });
+		} finally { request.mockRestore(); }
 	});
 
 	it("rejects stale editor content before calling the model", async () => {
@@ -122,6 +158,19 @@ describe("project setup routes", () => {
 		const release = await acquirePlanEvaluation(join(root, ".coleo"));
 		expect(release).not.toBeNull();
 		release?.();
+	});
+
+	it("refines unsaved text without writing to the workspace or importing tasks", async () => {
+		const workspace = new LocalWorkspaceAccess(root);
+		await workspace.writeText(".project/plan.md", "# Saved revision");
+		const response = await app.request("/api/project-setup/draft", {
+			method: "POST", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ mode: "refine", content: "# Unsaved goal" }),
+		});
+		expect(response.status).toBe(200);
+		expect((await response.json()).draft).toContain("### Deliverables");
+		expect((await workspace.readText(".project/plan.md"))?.content).toBe("# Saved revision");
+		expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 });
 	});
 
 	it("lists, reads, and saves the configured runtime independently of the project and checkout", async () => {
@@ -166,13 +215,13 @@ describe("project setup routes", () => {
 		try {
 			for (const [path, body] of [
 				["prepare", { sourcePath: ".project/plan.md", content: "Plan", expectedHash: null }],
-				["regenerate-tasks", { explanation: "Reorder work" }],
+				["task-changes", { revision: "snapshot", replace: true, addMissing: false, retireIds: [] }],
 			] as const) {
 				const response = await app.request(`/api/project-setup/${path}`, {
 					method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 				});
 				expect(response.status).toBe(409);
-				expect(await response.text()).toContain("Another plan evaluation is running");
+				expect(await response.text()).toMatch(/plan (evaluation|check) is running/);
 			}
 			expect(formatterCalls).toBe(0);
 		} finally { release?.(); }
@@ -478,14 +527,14 @@ their existing workflow and ship with clear operational documentation.
 		expect(response.status).toBe(400);
 	});
 
-	it("requires an explanation before regenerating tasks", async () => {
+	it("refuses destructive requests from clients without a preview", async () => {
 		const response = await app.request("http://localhost/api/project-setup/regenerate-tasks", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ explanation: "" }),
 		});
 
-		expect(response.status).toBe(400);
+		expect(response.status).toBe(409);
 	});
 
 	it("persists an actionable model-access issue when plan evaluation runs out of credits", async () => {
@@ -537,7 +586,27 @@ their existing workflow and ship with clear operational documentation.
 		});
 	});
 
-	it("preserves completed tasks and regenerates every other task with human guidance", async () => {
+	async function approveAndPreview(linkedPaths: string[] = []) {
+		const files = await Promise.all([".project/plan.md", ...linkedPaths].map(async path => {
+			const fileHash = createHash("sha256").update(await readFile(join(root, path))).digest("hex");
+			return `${path}\0${fileHash}`;
+		}));
+		const hash = createHash("sha256").update(files.join("\0")).digest("hex");
+		const saved = await updateInfrastructureHealth(db, [{ component: "brain_planning_gate", healthy: true }], { hash, addedIds: [] });
+		expect(saved.success).toBe(true);
+		const response = await app.request("/api/project-setup/task-changes");
+		expect(response.status).toBe(200);
+		return await response.json();
+	}
+
+	function applyPreview(revision: string, replace = true, retireIds: string[] = [], addMissing = false) {
+		return app.request("/api/project-setup/task-changes", {
+			method: "POST", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ revision, replace, addMissing, retireIds }),
+		});
+	}
+
+	it("rebuilds from the accepted text and preserves completed tasks", async () => {
 		const canonicalPlan = `# Project Plan
 
 ## Phase 1: Launch
@@ -571,11 +640,9 @@ Replace the duplicated queue with broader work units that preserve launch contex
 			 VALUES ('idle-arm', 'idle', 'stale-task', 'Delete me')`,
 		);
 
-		const response = await app.request("http://localhost/api/project-setup/regenerate-tasks", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ explanation: "The old tasks were duplicated; create clean, broader units." }),
-		});
+		const preview = await approveAndPreview();
+		expect(preview).toMatchObject({ deleteCount: 1, rebuildCount: 2, preserveCount: 1 });
+		const response = await applyPreview(preview.revision);
 		const body = await response.json() as { deletedCount: number; createdCount: number };
 		const tasks = db
 			.query("SELECT subject, description, status, metadata FROM tasks ORDER BY subject")
@@ -584,15 +651,14 @@ Replace the duplicated queue with broader work units that preserve launch contex
 		expect(response.status).toBe(200);
 		expect(body.deletedCount).toBe(1);
 		expect(body.createdCount).toBe(2);
-		expect(formatterGuidance).toBe("The old tasks were duplicated; create clean, broader units.");
+		expect(formatterCalls).toBe(0);
+		expect(await readFile(join(root, ".project/plan.md"), "utf8")).toBe(canonicalPlan);
 		expect(tasks.map((task) => task.subject)).toEqual([
 			"Build the replacement queue",
 			"Keep me",
 			"Verify the replacement queue",
 		]);
 		expect(tasks.find((task) => task.subject === "Keep me")?.status).toBe("completed");
-		expect(tasks.find((task) => task.subject === "Build the replacement queue")?.metadata)
-			.toContain("clean, broader units");
 		expect(tasks.find((task) => task.subject === "Build the replacement queue")?.description)
 			.toContain("Plan phase: Phase 1: Launch.");
 		expect(tasks.find((task) => task.subject === "Build the replacement queue")?.description)
@@ -620,14 +686,11 @@ Replace the duplicated queue with broader work units that preserve launch contex
 			 VALUES ('active-arm', 'busy', 'active-task', 'Active work')`,
 		);
 
-		const response = await app.request("http://localhost/api/project-setup/regenerate-tasks", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ explanation: "Rebuild the queue with broader tasks." }),
-		});
-
-		expect(response.status).toBe(400);
-		expect(await response.text()).toContain("Stop all arms working on active tasks");
+		const preview = await approveAndPreview();
+		expect(preview.active[0].id).toBe("active-task");
+		const response = await applyPreview(preview.revision);
+		expect(response.status).toBe(409);
+		expect(await response.text()).toContain("release active work");
 		expect((db.query("SELECT COUNT(*) AS count FROM tasks").get() as { count: number }).count).toBe(1);
 	});
 
@@ -652,19 +715,14 @@ Replace the duplicated queue with broader work units that preserve launch contex
 			 VALUES ('disconnected-arm', 'disconnected', 'disconnected-task', 'Disconnected work')`,
 		);
 
-		const response = await app.request("http://localhost/api/project-setup/regenerate-tasks", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ explanation: "Rebuild the queue with broader tasks." }),
-		});
-
-		expect(response.status).toBe(400);
-		expect(await response.text()).toContain("Stop all arms working on active tasks");
+		const response = await applyPreview((await approveAndPreview()).revision);
+		expect(response.status).toBe(409);
+		expect(await response.text()).toContain("release active work");
 		expect(db.query("SELECT status FROM tasks WHERE id = 'disconnected-task'").get())
 			.toEqual({ status: "in_progress" });
 	});
 
-	it("refuses to delete work claimed while the plan formatter is running", async () => {
+	it("refuses to delete work claimed after preview", async () => {
 		await mkdir(join(root, ".project"), { recursive: true });
 		await writeFile(
 			join(root, ".project", "plan.md"),
@@ -677,34 +735,11 @@ Replace the duplicated queue with broader work units that preserve launch contex
 			[now, now],
 		);
 
-		const formatter = async (content: string) => {
-			db.run("UPDATE tasks SET status = 'in_progress', assigned_to = 'late-arm' WHERE id = 'claimed-during-format'");
-			db.run(
-				`INSERT INTO arms (id, status, current_task_id, current_task_subject)
-				 VALUES ('late-arm', 'busy', 'claimed-during-format', 'Claimed work')`,
-			);
-			return { mode: "structured" as const, content };
-		};
-		const raceApp = new Hono<{ Variables: { db: Database } }>();
-		raceApp.use("*", async (c, next) => {
-			c.set("db", db);
-			await next();
-		});
-		raceApp.onError((error, c) => formatErrorResponse(c, error));
-		raceApp.route("/api/project-setup", createProjectSetupRoutes({
-			workspace: new LocalWorkspaceAccess(root),
-			coleoDir: join(root, ".coleo"),
-			formatter,
-		}));
-
-		const response = await raceApp.request("http://localhost/api/project-setup/regenerate-tasks", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ explanation: "Rebuild the queue with broader tasks." }),
-		});
-
-		expect(response.status).toBe(400);
-		expect(await response.text()).toContain("Stop all arms working on active tasks");
+		const preview = await approveAndPreview();
+		db.run("UPDATE tasks SET status = 'in_progress', assigned_to = 'late-arm' WHERE id = 'claimed-during-format'");
+		const response = await applyPreview(preview.revision);
+		expect(response.status).toBe(409);
+		expect(await response.text()).toContain("queue changed");
 		expect(db.query("SELECT status, assigned_to FROM tasks WHERE id = 'claimed-during-format'").get())
 			.toEqual({ status: "in_progress", assigned_to: "late-arm" });
 	});
@@ -730,11 +765,7 @@ Replace the duplicated queue with broader work units that preserve launch contex
 			[completedTask.id, completedTask.subject, now, now, now],
 		);
 
-		const response = await app.request("http://localhost/api/project-setup/regenerate-tasks", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ explanation: "Rebuild the remaining queue." }),
-		});
+		const response = await applyPreview((await approveAndPreview()).revision);
 		const body = await response.json() as { createdCount: number; preservedCompletedCount: number };
 
 		expect(response.status).toBe(200);
@@ -751,16 +782,53 @@ Replace the duplicated queue with broader work units that preserve launch contex
 			`# Project Plan\n\n## Phase 1: Launch\n\n### Deliverables\n\n- [ ] ${sharedPrefix}for the API\n- [ ] ${sharedPrefix}for the web UI\n`,
 		);
 
-		const response = await app.request("http://localhost/api/project-setup/regenerate-tasks", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ explanation: "Keep both distinct deliverables." }),
-		});
+		const response = await applyPreview((await approveAndPreview()).revision);
 		const body = await response.json() as { createdCount: number };
 		const ids = db.query("SELECT id FROM tasks ORDER BY subject").all() as Array<{ id: string }>;
 
 		expect(response.status).toBe(200);
 		expect(body.createdCount).toBe(2);
 		expect(new Set(ids.map((task) => task.id)).size).toBe(2);
+	});
+
+	it("adds missing work and retires only selected omissions without modifying the plan", async () => {
+		const workspace = new LocalWorkspaceAccess(root);
+		const text = "## Phase 1: Study\n### Deliverables\n- [ ] Recruit participants\n";
+		await workspace.writeText(".project/plan.md", text);
+		expect((await app.request("/api/project-setup/task-changes")).status).toBe(409);
+		for (const id of ["keep", "retire"]) db.run(`INSERT INTO tasks
+			(id,subject,description,status,priority,source_type,created_at,updated_at) VALUES (?,?,'','pending','normal','manual','','')`, [id, id]);
+		const preview = await approveAndPreview();
+		expect(preview.omitted.map((t: { id: string }) => t.id)).toEqual(["keep", "retire"]);
+		expect((await applyPreview(preview.revision, false, ["keep", "unknown"])).status).toBe(409);
+		expect((await applyPreview(preview.revision, false, ["retire"], true)).status).toBe(200);
+		expect(db.query("SELECT status FROM tasks WHERE id = 'keep'").get()).toEqual({ status: "pending" });
+		expect(db.query("SELECT status FROM tasks WHERE id = 'retire'").get()).toEqual({ status: "cancelled" });
+		const next = await (await app.request("/api/project-setup/task-changes")).json();
+		expect(next.matching[0].subject).toBe("Recruit participants");
+		expect(next.missing).toHaveLength(0);
+		expect((await workspace.readText(".project/plan.md"))?.content).toBe(text);
+		await workspace.writeText(".project/plan.md", `${text}\nNew direction`);
+		expect((await applyPreview(next.revision)).status).toBe(409);
+	});
+
+	it("matches repeated deliverables across linked documents on the next review", async () => {
+		const workspace = new LocalWorkspaceAccess(root);
+		const phase = "## Phase 1: Launch\n### Deliverables\n";
+		const item = "- [ ] Verify the release\n";
+		await workspace.writeText(".project/plan.md", `[Release checklist](release.md)\n\n${phase}${item}`);
+		await workspace.writeText(".project/release.md", phase + item.repeat(2));
+
+		const before = await approveAndPreview([".project/release.md"]);
+		expect(before.missing).toHaveLength(3);
+		const first = await applyPreview(before.revision, false, [], true);
+		expect(await first.json()).toMatchObject({ createdCount: 3 });
+
+		const after = await (await app.request("/api/project-setup/task-changes")).json();
+		expect(after.matching).toHaveLength(3);
+		expect(after.missing).toEqual([]);
+		expect(after.omitted).toEqual([]);
+		const retry = await applyPreview(after.revision, false, [], true);
+		expect(await retry.json()).toMatchObject({ createdCount: 0 });
 	});
 });

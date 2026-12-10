@@ -350,13 +350,14 @@ export async function renderPlanEvaluationPrompt(
 	sourcePath: string,
 	guidance?: string,
 	workspaceContext?: PlanWorkspaceContext,
+	systemTemplate = "plan-evaluation-system-prompt.jinja",
 ): Promise<PlanEvaluationPrompt> {
 	await templates.ensureTemplatesExist();
 	const referencedPlanDocuments = workspaceContext?.planDocuments
 		?.map((document) => `--- ${document.path} ---\n${document.content}`)
 		.join("\n\n") || "(none)";
 	const [system, user] = await Promise.all([
-		templates.renderTemplate("plan-evaluation-system-prompt.jinja"),
+		templates.renderTemplate(systemTemplate),
 		templates.renderTemplate("plan-evaluation-user-prompt.jinja", {
 			source_path: sourcePath,
 			guidance: guidance?.trim() || "No additional guidance.",
@@ -376,11 +377,15 @@ async function evaluateConfiguredPlan(
 	guidance?: string,
 	workspaceContext?: PlanWorkspaceContext,
 	templates?: BrainTemplateManager,
-	validationOnly = false,
+	operation: "enhance" | "readiness" | "new-goal" = "enhance",
 ): Promise<PlanFormatterResult> {
+	const validationOnly = operation === "readiness";
+	const newGoal = operation === "new-goal";
 	const config = resolveBrainModelConfig((await loadConfig(templates?.coleoDir)).brain);
 	if (!canUseBrainModel(config)) {
-		if (validationOnly || guidance?.trim()) {
+		if (newGoal) throw new Error("Configure a Brain model before drafting a plan for a new goal.");
+		if (validationOnly) throw new Error("Configure a Brain model API key before evaluating the saved plan");
+		if (guidance?.trim()) {
 			throw new Error("Configure a Brain model API key before regenerating tasks");
 		}
 		return {
@@ -404,10 +409,12 @@ async function evaluateConfiguredPlan(
 			templates || new BrainTemplateManager(getColeoDir(), () => {}),
 			content,
 			sourcePath,
-			guidance,
+			newGoal ? undefined : guidance,
 			workspaceContext,
+			newGoal ? "plan-new-goal-system-prompt.jinja" : undefined,
 		);
-		const unplanned = validationOnly || guidance?.trim() ? [] : findUnplannedPhases(content);
+		if (newGoal) prompt.user += `\n\nOperator's current goal and scope changes:\n${guidance}`;
+		const unplanned = operation === "enhance" && !guidance?.trim() ? findUnplannedPhases(content) : [];
 		if (unplanned.length) {
 			prompt.system += "\nFor this partially completed plan Coleo preserves the Markdown and inserts your proposed tasks. "
 				+ "Return JSON with a phases array in the supplied order. Each entry must contain the exact heading "
@@ -494,7 +501,7 @@ async function evaluateConfiguredPlan(
 		if (!hasStructuredPlanTasks(formatted)) {
 			throw new Error("Plan formatter returned an unsupported plan structure");
 		}
-		if (!preservesPlanContext(content, formatted)) {
+		if (!newGoal && !preservesPlanContext(content, formatted)) {
 			throw new Error("Plan formatter omitted source context. The proposed rewrite was discarded because it did not retain enough of the original wording.");
 		}
 		return { content: formatted.trimEnd() + "\n", mode: "ai" };
@@ -504,7 +511,7 @@ async function evaluateConfiguredPlan(
 		const failure = timedOut
 			? new Error(`Plan formatter timed out while evaluating with ${model} (request deadline: ${Math.round(timeoutMs / 1_000)} seconds). The source plan was preserved. Retry or select a faster Brain model.`, { cause: error })
 			: error instanceof CodexCliError ? new Error(`Plan formatter could not use Codex CLI: ${error.message}`, { cause: error }) : error;
-		if (validationOnly || guidance?.trim()) throw failure;
+		if (operation !== "enhance" || guidance?.trim()) throw failure;
 		return {
 			content: formatPlanWithoutModel(content, sourcePath),
 			mode: "structured",
@@ -522,4 +529,11 @@ export const formatPlanWithConfiguredModel: PlanFormatter = (content, sourcePath
 
 /** The dispatch gate reviews the saved plan without generating replacement text. */
 export const validatePlanForExecution: PlanFormatter = (content, sourcePath, _guidance, context, templates) =>
-	evaluateConfiguredPlan(content, sourcePath, "Assess whether the next unfinished work can safely begin. Do not rewrite the plan.", context, templates, true);
+	evaluateConfiguredPlan(content, sourcePath, "Assess whether the next unfinished work can safely begin. Do not rewrite the plan.", context, templates, "readiness");
+
+export async function draftPlanForNewGoal(
+	previousPlan: string, goal: string, context: PlanWorkspaceContext, templates: BrainTemplateManager,
+): Promise<string> {
+	const draft = await evaluateConfiguredPlan(previousPlan, CANONICAL_PLAN_PATH, goal, context, templates, "new-goal");
+	return draft.content;
+}

@@ -49,6 +49,41 @@ function telemetryPayload() {
 	};
 }
 
+test("fleet time range keeps drafts private until applied", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await installMockApi(page, { arms: [arm] });
+	await page.goto("/arms");
+	const trigger = page.getByRole("button", { name: /^Time range:/ });
+	await expect(trigger).toHaveText("Last 24 hours");
+	await trigger.click();
+	const popup = page.getByRole("dialog", { name: "Time range" });
+	await popup.getByRole("button", { name: "Last 30 minutes" }).click();
+	await expect(trigger).toHaveText("Last 30 minutes");
+
+	await trigger.click();
+	const start = popup.getByLabel("Start", { exact: true });
+	const end = popup.getByLabel("End", { exact: true });
+	const originalStart = await start.inputValue();
+	await start.fill(await end.inputValue());
+	const apply = popup.getByRole("button", { name: "Apply range" });
+	await expect(apply).toBeDisabled();
+	await page.keyboard.press("Escape");
+	await expect(trigger).toBeFocused();
+	await trigger.click();
+	await expect(start).toHaveValue(originalStart);
+	await start.fill("2026-08-02T09:00");
+	await end.fill("2026-08-10T10:00");
+	await expect(popup.getByText("Select a range of 7 days or less.")).toBeVisible();
+	await expect(apply).toBeDisabled();
+	await end.fill("2026-08-02T10:00");
+	const requestPromise = page.waitForRequest("**/api/events/telemetry*");
+	await apply.click();
+	const params = new URL((await requestPromise).url()).searchParams;
+	expect(Date.parse(params.get("end")!) - Date.parse(params.get("start")!)).toBe(3_600_000);
+	await expect(popup).toBeHidden();
+	await expect(trigger).not.toHaveText("Last 30 minutes");
+});
+
 test("fleet telemetry renders the activity chart with per-category segments", async ({
 	page,
 }) => {

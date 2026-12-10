@@ -4,6 +4,13 @@ import { createHash } from "crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
+import { Hono } from "hono";
+import { initDatabase, type Database } from "../../db";
+import { LocalWorkspaceAccess } from "../../workspace";
+import { createBrainRoutes } from "../../api/routes/brain";
+import { createProjectSetupRoutes } from "../../api/routes/project-setup";
+import { normalizeCommandEnvelope } from "../../api/brain-command-ingress";
+import { projectCommandEnvelopeToMessages } from "../../api/brain-message-bridge";
 
 import { BRAIN_API_CREDIT_MESSAGE } from "../model-access";
 import { Brain } from "../brain";
@@ -19,6 +26,64 @@ afterEach(async () => {
 });
 
 describe("Brain plan synchronization", () => {
+	it("wakes for a saved revision and returns that revision's blocker or approval through the API", async () => {
+		const { brain, task } = await createPlanSyncFixture(async (content) => {
+			if (!content.includes("owner: QA")) throw new Error("Plan validation failed: name the verification owner.");
+			return { content, mode: "ai" };
+		});
+		const worker = brain as unknown as {
+			projectRoot: string;
+			waitForPlanSave: (interval: number) => Promise<void>;
+			apiRequest: (path: string, init?: RequestInit) => Promise<unknown>;
+		};
+		let stored = task;
+		setPlanSyncApi(brain, {
+			databaseInstanceId: async () => "db", listTasks: async () => [stored],
+			createTask: async () => stored, patchTask: async (_id, patch) => (stored = { ...stored, ...patch }),
+		});
+		const db = await initDatabase(":memory:");
+		try {
+			const app = new Hono<{ Variables: { db: Database } }>();
+			app.use("*", async (c, next) => { c.set("db", db); await next(); });
+			app.route("/api/brain", createBrainRoutes());
+			app.route("/api/project-setup", createProjectSetupRoutes({
+				workspace: new LocalWorkspaceAccess(worker.projectRoot),
+				coleoDir: join(worker.projectRoot, ".coleo"),
+				publishCommand: async (_, body) => {
+					const envelope = normalizeCommandEnvelope(body);
+					expect(projectCommandEnvelopeToMessages(db, envelope, { streamName: "coleo-commands", streamSeq: null })).toBe(true);
+					return { id: envelope.id };
+				},
+			}));
+			worker.apiRequest = async (path, init) => {
+				const response = await app.request(path, init);
+				return response.ok ? response.json() : null;
+			};
+			const plan = await readFile(join(worker.projectRoot, ".project/plan.md"), "utf8");
+			const save = async (content: string) => {
+				const response = await app.request("/api/project-setup/file", {
+					method: "PUT", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ path: ".project/plan.md", kind: "document", content }),
+				});
+				const body = await response.json() as { evaluationId: string };
+				const { evaluationId } = body;
+				expect(typeof evaluationId).toBe("string");
+				return async () => (await app.request(`/api/project-setup/evaluations/${evaluationId}`)).json();
+			};
+			const waiting = worker.waitForPlanSave(20000);
+			const blocked = await save(plan);
+			await waiting;
+			expect(await blocked()).toMatchObject({ status: "failed", error: expect.stringContaining("name the verification owner") });
+			expect(stored.status).toBe("blocked");
+			const superseded = await save(`${plan}\nAnother edit`);
+			const accepted = await save(`${plan}\nVerification owner: QA`);
+			await worker.waitForPlanSave(0);
+			expect(await superseded()).toMatchObject({ status: "failed", error: expect.stringContaining("latest saved revision") });
+			await worker.waitForPlanSave(0);
+			expect(await accepted()).toEqual({ status: "completed", error: null });
+			expect(stored.status).toBe("pending");
+		} finally { db.close(); }
+	});
   it("recreates unchanged plan tasks after the task database is replaced", async () => {
     const { brain, syncPlanTasks, task } = await createPlanSyncFixture();
     let createCalls = 0;

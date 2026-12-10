@@ -1,5 +1,7 @@
 import { validateSwarmTemplate } from "../../brain/swarm/prompts";
 import { acquirePlanEvaluation } from "../../project-setup/evaluation-lock";
+import { nextSavedPlanRequest } from "../../project-setup/saved-plan-requests";
+import { ingestCommand } from "../brain-command-ingress";
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
@@ -8,7 +10,7 @@ import { Hono } from "hono";
 import fg from "fast-glob";
 
 import { parsePlanFile } from "../../brain/plan-parser";
-import { regenerateTasksFromPlan } from "../../brain/task-regenerator";
+import { applyPlanTasks, previewPlanTasks } from "../services/plan-task-review";
 import { BrainTemplateManager } from "../../brain/template-manager";
 import {
 	getBrainModelAccessIssue,
@@ -21,6 +23,7 @@ import {
 	DEFAULT_PLAN_TEMPLATE,
 	collectPlanWorkspaceContext,
 	discoverProjectPlans,
+	draftPlanForNewGoal,
 	formatPlanWithConfiguredModel,
 	hasStructuredPlanTasks,
 	listProjectPlanDocuments,
@@ -50,6 +53,7 @@ interface ProjectSetupContext {
 export interface ProjectSetupRouteOptions {
 	workspace?: WorkspaceAccess;
 	formatter?: PlanFormatter;
+	publishCommand?: typeof ingestCommand;
 	coleoDir?: string;
 }
 
@@ -297,9 +301,60 @@ export function createProjectSetupRoutes(options: ProjectSetupRouteOptions = {})
 			const file = await target.workspace.writeText(target.path, body.content, {
 				expectedHash: body.expectedHash as string | null | undefined,
 			});
+			if (path === CANONICAL_PLAN_PATH) {
+				try {
+					const { id } = await (options.publishCommand ?? ingestCommand)(c.get("db"), {
+						from: "project-setup", to: "brain", type: "review_saved_plan", payload: { contentHash: file.contentHash },
+					}, "api_publish");
+					return c.json({ file: { ...file, path }, evaluationId: id });
+				} catch (error) {
+					const detail = error instanceof Error ? error.message : String(error);
+					return c.json({ file: { ...file, path }, evaluationError: `Saved, but the Brain review could not be queued: ${detail}` });
+				}
+			}
 			return c.json({ file: { ...file, path } });
 		} catch (error) {
 			throw badRequestFrom(error, "Unable to save the plan file");
+		}
+	});
+
+	app.get("/internal/next-evaluation", async (c) => {
+		const wait = Number(c.req.query("waitMs") ?? 0);
+		if (!Number.isInteger(wait) || wait < 0 || wait > 20000) throw HttpError.badRequest("Invalid waitMs");
+		return c.json({ request: await nextSavedPlanRequest(c.get("db"), wait, c.req.raw.signal) });
+	});
+
+	app.get("/evaluations/:id", (c) => {
+		const row = c.get("db").query<{ status: string; error: string | null }, [string]>(
+			"SELECT status, error FROM messages WHERE id = ? AND to_id = 'brain' AND message_type = 'review_saved_plan'",
+		).get(c.req.param("id"));
+		if (!row) throw new HttpError(404, "Saved plan review not found");
+		return c.json(row);
+	});
+
+	// Draft only: saving and reviewing this revision uses the ordinary file PUT and its hash check.
+	app.post("/draft", async (c) => {
+		const { content, goal, mode } = await c.req.json<{ content?: unknown; goal?: unknown; mode?: unknown }>();
+		if (mode !== undefined && mode !== "refine") throw HttpError.badRequest("Unknown draft mode");
+		if (mode !== "refine" && (typeof goal !== "string" || !goal.trim() || goal.length > 4000)) {
+			throw HttpError.badRequest("Describe the current goal in 1–4,000 characters.");
+		}
+		if (typeof content !== "string" || Buffer.byteLength(content, "utf-8") > 512 * 1024) {
+			throw HttpError.badRequest("The current editor text is required and must be smaller than 512 KiB.");
+		}
+		try {
+			const context = await collectPlanWorkspaceContext(getWorkspace());
+			if (mode === "refine") {
+				if (!content.trim()) throw HttpError.badRequest("Enter plan text or start from a new goal.");
+				const formatted = await formatter(content, CANONICAL_PLAN_PATH, undefined, context, brainTemplates);
+				if (formatted.modelIssue) await recordBrainModelAccess(c.get("db"), formatted.modelIssue);
+				if (!hasStructuredPlanTasks(formatted.content)) throw HttpError.badRequest("The draft has no deliverable checklist.");
+				return c.json({ draft: formatted.content, warning: formatted.formatterError });
+			}
+			const draft = await draftPlanForNewGoal(content, (goal as string).trim(), context, brainTemplates);
+			return c.json({ draft });
+		} catch (error) {
+			throw badRequestFrom(error, "Could not draft the plan");
 		}
 	});
 
@@ -378,37 +433,30 @@ export function createProjectSetupRoutes(options: ProjectSetupRouteOptions = {})
 		}
 	});
 
-	app.post("/regenerate-tasks", async (c) => {
-		const body = await c.req.json<{ explanation?: unknown }>();
-		if (typeof body.explanation !== "string" || !body.explanation.trim()) {
-			throw HttpError.badRequest("Explain why the task list needs to be regenerated");
+	app.get("/task-changes", async c => c.json(await previewPlanTasks(c.get("db"), getWorkspace())));
+	app.post("/task-changes", async c => {
+		const body = await c.req.json<Record<string, unknown>>();
+		if (typeof body.revision !== "string" || typeof body.replace !== "boolean" ||
+			typeof body.addMissing !== "boolean" || !Array.isArray(body.retireIds) ||
+			!body.retireIds.every((id: unknown) => typeof id === "string") ||
+			(body.replace && (body.retireIds.length || body.addMissing))) {
+			throw HttpError.badRequest("Review the task changes before confirming.");
 		}
-		if (body.explanation.length > 4_000) {
-			throw HttpError.badRequest("The regeneration explanation must be 4,000 characters or fewer");
-		}
-
 		const release = await acquirePlanEvaluation(coleoDir);
-		if (!release) throw new HttpError(409, "Another plan evaluation is running. Wait for it to finish before regenerating tasks.");
+		if (!release) throw new HttpError(409, "A plan check is running. Refresh the review when it finishes.");
 		try {
-			const result = await regenerateTasksFromPlan({
-				db: c.get("db"),
-				workspace: getWorkspace(),
-				explanation: body.explanation,
-				formatter,
-				templates: brainTemplates,
+			const result = await applyPlanTasks(c.get("db"), getWorkspace(), {
+				revision: body.revision, replace: body.replace, addMissing: body.addMissing,
+				retireIds: [...new Set<string>(body.retireIds)],
 			});
-			if (result.mode === "ai") {
-				await recordBrainModelAccess(c.get("db"), null);
-			}
 			broadcast("tasks", "tasks.regenerated", result);
 			return c.json(result);
-		} catch (error) {
-			const issue = getBrainModelAccessIssue(error);
-			if (issue) await recordBrainModelAccess(c.get("db"), issue);
-			throw badRequestFrom(error, "Unable to regenerate tasks from the project plan");
 		} finally {
 			release();
 		}
+	});
+	app.post("/regenerate-tasks", () => {
+		throw new HttpError(409, "Use Tasks → More → Replace unfinished tasks to preview and confirm a rebuild.");
 	});
 
 	return app;

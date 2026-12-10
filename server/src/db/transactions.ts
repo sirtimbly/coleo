@@ -486,10 +486,19 @@ export async function updateInfrastructureHealth(
     healthy: boolean;
     optional?: boolean;
     error?: string;
-  }>
+  }>,
+  acceptedPlan?: import("../shared/plan-task-review").AcceptedPlan,
 ): Promise<TransactionResult<void>> {
   return withTransaction(db, (db) => {
     const now = new Date().toISOString();
+
+    if (acceptedPlan && components.some(c => c.component === "brain_planning_gate" && c.healthy)) {
+      const previous = db.query<{ value: string }, []>("SELECT value FROM config WHERE key = 'accepted_plan_tasks'").get();
+      const prior = previous && JSON.parse(previous.value) as typeof acceptedPlan | null;
+      const addedIds = [...new Set([...(prior?.hash === acceptedPlan.hash ? prior.addedIds : []), ...acceptedPlan.addedIds])];
+      db.run("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES ('accepted_plan_tasks', ?, ?)",
+        [JSON.stringify({ hash: acceptedPlan.hash, addedIds }), now]);
+    }
 
     for (const comp of components) {
       db.run(`

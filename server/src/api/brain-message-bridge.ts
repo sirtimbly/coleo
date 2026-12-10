@@ -5,6 +5,7 @@ import { recordDeadLetterMessage, upsertProjectedMessage } from "../db/state";
 import { validateAndRecordCommandEnvelope } from "./brain-command-ingress";
 import { COMMAND_STREAM_NAME } from "../nats/command-types";
 import { decodeCommandEnvelope, ensureProjectorConsumer } from "../nats/command-stream";
+import { notifySavedPlanRequest } from "../project-setup/saved-plan-requests";
 
 interface BridgeOptions {
 	connection: NatsConnection;
@@ -85,7 +86,7 @@ export function projectCommandEnvelopeToMessages(
     return false;
   }
 
-  return upsertProjectedMessage(db, {
+  const inserted = upsertProjectedMessage(db, {
     id: envelope.id,
     from: envelope.from,
     to: envelope.to,
@@ -97,6 +98,8 @@ export function projectCommandEnvelopeToMessages(
     streamSeq: metadata.streamSeq,
     dedupeId: envelope.id,
   });
+  if (inserted && envelope.to === "brain" && envelope.type === "review_saved_plan") notifySavedPlanRequest(db);
+  return inserted;
 }
 
 async function projectCommandMessage(

@@ -250,7 +250,7 @@ export function upsertProjectedMessage(db: Database, message: ProjectedMessageIn
 /**
  * Get pending messages for a recipient
  */
-export function getPendingMessages(db: Database, toId: string): Message[] {
+export function getPendingMessages(db: Database, toId: string, type?: string, limit = -1): Message[] {
   const staleThresholdMs = 5 * 60 * 1000;
   const staleCutoffIso = new Date(Date.now() - staleThresholdMs).toISOString();
 
@@ -258,6 +258,7 @@ export function getPendingMessages(db: Database, toId: string): Message[] {
     `SELECT *
      FROM messages
      WHERE to_id = ?
+       AND (? IS NULL OR message_type = ?)
        AND (
          status = 'pending'
          OR (
@@ -266,8 +267,8 @@ export function getPendingMessages(db: Database, toId: string): Message[] {
            AND processed_at < ?
          )
        )
-     ORDER BY created_at ASC`
-  ).all(toId, staleCutoffIso) as MessageRow[];
+     ORDER BY created_at ASC, rowid ASC LIMIT ?`
+  ).all(toId, type ?? null, type ?? null, staleCutoffIso, limit) as MessageRow[];
   
   return rows.map(rowToMessage);
 }

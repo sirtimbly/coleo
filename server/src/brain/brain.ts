@@ -22,6 +22,7 @@ import { getDocWatcher, stopDocWatcher } from "../docs/watcher";
 import {
 	parsePlanFile,
 	findPlanFiles,
+	planSnapshotHash,
 	tasksToDatabaseFormat,
 	type PlanParseResult,
 } from "./plan-parser";
@@ -186,6 +187,9 @@ function isRetryablePlanningFailure(detail: string): boolean {
 }
 
 function planningFailureNextStep(detail: string): string {
+	if (detail.startsWith("Plan validation failed:")) {
+		return `Address the blocker in ${CANONICAL_PLAN_PATH} or its linked documents, then save the plan for another review.`;
+	}
 	if (isPlanWriteConflict(detail)) {
 		return "The plan changed during evaluation. Coleo will retry automatically using the latest file; no manual plan correction is needed.";
 	}
@@ -214,6 +218,9 @@ function planningFailureNextStep(detail: string): string {
 	}
 	if (detail.startsWith("Plan formatter ")) {
 		return "Check the selected Brain model and the plan-evaluation prompt templates under .coleo/src/brain/templates. The formatter did not produce a usable plan, so the source plan documents do not need to change unless the problem above identifies missing content. Coleo will retry the unchanged plan automatically.";
+	}
+	if (detail.startsWith("Plan evaluator ")) {
+		return "The model did not return a usable readiness verdict. Check the selected Brain model and readiness instructions; this is not a request to rewrite the plan.";
 	}
 	if (detail.startsWith("Configure a Brain model API key")) {
 		return "Configure the Brain model API key in Coleo settings. The plan documents do not need to change; Coleo will retry the unchanged plan automatically.";
@@ -487,7 +494,7 @@ export class Brain {
 					"X-API-Key": this.apiKey,
 					...options.headers,
 				},
-				signal: controller.signal,
+				signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal,
 			});
 
 			clearTimeout(timeoutId);
@@ -1185,11 +1192,12 @@ export class Brain {
 		await this.notifyObservatory("started");
 
 		// Initial poll
+		await this.waitForPlanSave(0);
 		await this.executePollCycle();
 
 		// Polling loop
 		while (this.running && !this.shuttingDown) {
-			await this.sleep(this.options.pollIntervalMs);
+			await this.waitForPlanSave(this.options.pollIntervalMs);
 			if (this.running && !this.shuttingDown) {
 				await this.executePollCycle();
 			}
@@ -1216,6 +1224,7 @@ export class Brain {
 			pollIntervalMs: this.options.pollIntervalMs,
 		});
 		await this.notifyObservatory("started");
+		await this.waitForPlanSave(0);
 		await this.executePollCycle();
 
 		this.state.status = "stopped";
@@ -1240,10 +1249,11 @@ export class Brain {
 			pollIntervalMs: delayMs,
 		});
 		await this.notifyObservatory("started");
+		await this.waitForPlanSave(0);
 		for (let cycle = 0; cycle < cycles; cycle++) {
 			await this.executePollCycle();
 			if (cycle < cycles - 1) {
-				await Bun.sleep(delayMs);
+				await this.waitForPlanSave(delayMs);
 			}
 		}
 
@@ -9129,7 +9139,9 @@ ${conflictList}
 		}
 	}
 
-	private async reportPlanningGate(error: unknown): Promise<boolean> {
+	private async reportPlanningGate(error: unknown, observation: {
+		planHash?: string; planSavedAt?: string; evaluatedAt?: string; reused: boolean;
+	} = { reused: false }): Promise<boolean> {
 		const detail = error instanceof Error ? error.message : String(error);
 		const nextStep = planningFailureNextStep(detail);
 		const current = await this.apiRequest<{
@@ -9139,8 +9151,11 @@ ${conflictList}
 		let repeated = false;
 		if (existing && !existing.healthy && existing.error) {
 			try {
-				const parsed = JSON.parse(existing.error) as { detail?: unknown };
+				const parsed = JSON.parse(existing.error) as { detail?: unknown; planHash?: string; evaluatedAt?: string };
 				repeated = parsed.detail === detail;
+				if (observation.reused && observation.planHash === parsed.planHash) {
+					observation.evaluatedAt = parsed.evaluatedAt;
+				}
 			} catch {
 				repeated = existing.error === detail;
 			}
@@ -9154,7 +9169,7 @@ ${conflictList}
 					component: "brain_planning_gate",
 					healthy: false,
 					optional: false,
-					error: JSON.stringify({ detail, nextStep }),
+					error: JSON.stringify({ detail, nextStep, ...observation }),
 				}],
 			}),
 		});
@@ -9164,7 +9179,7 @@ ${conflictList}
 		return !repeated;
 	}
 
-	private async reportPlanningGateReady(): Promise<void> {
+	private async reportPlanningGateReady(hash: string, addedIds: string[]): Promise<void> {
 		// Refresh the observation timestamp after each successful planning evaluation.
 		const result = await this.apiRequest<{
 			result?: { success?: boolean; error?: string };
@@ -9172,6 +9187,7 @@ ${conflictList}
 			method: "POST",
 			body: JSON.stringify({
 				components: [{ component: "brain_planning_gate", healthy: true, optional: false }],
+				acceptedPlan: { hash, addedIds },
 			}),
 		});
 		if (!result?.result?.success) {
@@ -9324,15 +9340,64 @@ ${conflictList}
 	}
 
 	/**
-	 * Evaluate the full project plan, then synchronize and rank its task queue.
+	 * Wake a sleeping Brain for a saved revision without running two orchestration cycles at once.
 	 */
+	private async waitForPlanSave(interval: number): Promise<void> {
+		const until = Date.now() + interval;
+		do {
+			const waitMs = Math.max(0, Math.min(20000, until - Date.now()));
+			const response = await this.apiRequest<{ request: { id: string; contentHash: string } | null }>(
+				`/api/project-setup/internal/next-evaluation?waitMs=${waitMs}`,
+				{ signal: this.abortController?.signal }, waitMs + 3000,
+			);
+			if (this.shuttingDown) return;
+			if (!response) {
+				// Older or unavailable API: retain the regular poll cadence.
+				await this.sleep(Math.max(0, until - Date.now()));
+				return;
+			}
+			const request = response.request;
+			if (request) {
+				const release = await acquirePlanEvaluation(this.options.coleoDir);
+				if (!release) {
+					// Leave the request queued while another plan operation owns the workspace.
+					await Bun.sleep(500);
+					continue;
+				}
+				try {
+					if (!await this.markMessageStatusViaApi(request.id, "processing")) continue;
+					if (!/^[a-f0-9]{64}$/.test(request.contentHash)) throw new Error("Invalid saved revision.");
+					await this.evaluatePlanTasks(request.contentHash);
+					await this.markMessageStatusViaApi(request.id, "completed");
+				} catch (error) {
+					await this.markMessageStatusViaApi(request.id, "failed", error instanceof Error ? error.message : String(error));
+				} finally {
+					release();
+				}
+				return;
+			}
+		} while (Date.now() < until && !this.shuttingDown);
+	}
+
 	private async syncPlanTasks(): Promise<boolean> {
 		const release = await acquirePlanEvaluation(this.options.coleoDir);
 		if (!release) {
 			this.log("Plan evaluation already in progress; deferring synchronization until the next poll");
 			return false;
 		}
+		try {
+			return await this.evaluatePlanTasks();
+		} finally {
+			release();
+		}
+	}
+
+	private async evaluatePlanTasks(savedHash?: string): Promise<boolean> {
 		let currentPlanHash: string | undefined;
+		let planSavedAt: string | undefined;
+		let evaluatedAt: string | undefined;
+		let reused = false;
+		let autoDiscover = true;
 		try {
 			const projectRoot = this.projectRoot;
 			const databaseInstanceId = await this.getBrainConfigValue("database_instance_id");
@@ -9351,21 +9416,25 @@ ${conflictList}
 			}
 
 			// Check if task auto-discover is enabled
-			const autoDiscover = await this.getBrainConfigBoolean(
+			autoDiscover = await this.getBrainConfigBoolean(
 				"task_auto_discover",
 				true,
 			);
-			if (!autoDiscover) {
+			if (!autoDiscover && !savedHash) {
 				return true;
 			}
 
 			const planFiles = await findPlanFiles(projectRoot, this.workspace);
-			if (planFiles.length === 0) {
+			if (planFiles.length === 0 && !savedHash) {
 				throw new Error(`No readable ${CANONICAL_PLAN_PATH} file was found`);
 			}
 
 			const canonicalPath = join(projectRoot, CANONICAL_PLAN_PATH);
 			const canonicalPlan = await this.workspace.readText(canonicalPath);
+			if (savedHash && canonicalPlan?.contentHash !== savedHash) {
+				throw new Error(`Workspace file changed before write: ${canonicalPath}`);
+			}
+			planSavedAt = canonicalPlan?.modifiedAt;
 			if (!canonicalPlan?.content.trim()) {
 				throw new Error(`${CANONICAL_PLAN_PATH} is empty or unreadable`);
 			}
@@ -9376,21 +9445,26 @@ ${conflictList}
 						.map(async (filePath) => ({ filePath, file: await this.workspace.readText(filePath) })),
 				)
 			).flatMap(({ filePath, file }) => file ? [{ filePath, file }] : []);
-			const planStateHash = (canonicalHash: string): string => {
-				const hash = createHash("sha256").update(`${canonicalPath}\0${canonicalHash}`);
-				for (const plan of referencedPlans) {
-					hash.update(`\0${plan.filePath}\0${plan.file.contentHash}`);
+			const verifySnapshot = async () => {
+				for (const { filePath, file } of [{ filePath: canonicalPath, file: canonicalPlan }, ...referencedPlans]) {
+					if ((await this.workspace.readText(filePath))?.contentHash !== file.contentHash) {
+						throw new Error(`Workspace file changed before write: ${filePath}`);
+					}
 				}
-				return hash.digest("hex");
 			};
-			currentPlanHash = planStateHash(canonicalPlan.contentHash);
+			const reviewedFiles = [
+				{ path: canonicalPath, hash: canonicalPlan.contentHash },
+				...referencedPlans.map(({ filePath, file }) => ({ path: filePath, hash: file.contentHash })),
+			];
+			currentPlanHash = planSnapshotHash(reviewedFiles);
 			// Older planning blocks store the provider's error text alongside the plan hash.
 			// Once the project uses Codex, an API-credit block cannot describe this run.
 			const obsoleteCreditBlock = async (detail: string): Promise<boolean> =>
 				detail.startsWith(BRAIN_API_CREDIT_MESSAGE)
 				&& resolveBrainTransport((await loadConfig(this.options.coleoDir)).brain) === "codex-cli";
 			const previousPlanningError = this.planningErrorsByPlanHash.get(currentPlanHash);
-			if (previousPlanningError && !await obsoleteCreditBlock(previousPlanningError)) {
+			if (!savedHash && previousPlanningError && !await obsoleteCreditBlock(previousPlanningError)) {
+				reused = true;
 				throw new Error(previousPlanningError);
 			}
 			const durablePlanningBlock = (await this.listAllTasksFromApi({
@@ -9401,14 +9475,15 @@ ${conflictList}
 					task.blockedCategory === "planning"
 					&& task.blockedReason?.includes(`[planning-state:${currentPlanHash}]`),
 			);
-			if (durablePlanningBlock) {
+			if (!savedHash && durablePlanningBlock) {
 				const durableDetail = planningFailureDetailFromBlockedReason(durablePlanningBlock.blockedReason);
 				if (!durableDetail || (!isRetryablePlanningFailure(durableDetail) && !await obsoleteCreditBlock(durableDetail))) {
+					reused = true;
 					throw new Error(durableDetail || "The project plan is still in the planning-failure state");
 				}
 			}
 
-			if (this.evaluatedPlanHashes.get(canonicalPath) !== currentPlanHash) {
+			if (savedHash || this.evaluatedPlanHashes.get(canonicalPath) !== currentPlanHash) {
 				let evaluated;
 				try {
 					const workspaceContext = await collectPlanWorkspaceContext(this.workspace);
@@ -9417,6 +9492,7 @@ ${conflictList}
 						content: file.content,
 					}));
 					const formatter = this.options.planFormatter || validatePlanForExecution;
+					evaluatedAt = new Date().toISOString();
 					evaluated = await formatter(
 						canonicalPlan.content,
 						CANONICAL_PLAN_PATH,
@@ -9426,6 +9502,8 @@ ${conflictList}
 					);
 					if (!evaluated.content.trim()) throw new Error("The plan evaluator returned an empty plan");
 				} catch (error) {
+					await verifySnapshot();
+					this.evaluatedPlanHashes.delete(canonicalPath);
 					const detail = error instanceof Error ? error.message : String(error);
 					if (isRetryablePlanningFailure(detail)) {
 						this.planningErrorsByPlanHash.delete(currentPlanHash);
@@ -9437,27 +9515,24 @@ ${conflictList}
 
 				// Validation is read-only: verify the reviewed snapshot before importing
 				// tasks, including linked plans that may have changed during the request.
-				for (const snapshot of [{ filePath: canonicalPath, file: canonicalPlan }, ...referencedPlans]) {
-					const latest = await this.workspace.readText(snapshot.filePath);
-					if (latest?.contentHash !== snapshot.file.contentHash) {
-						throw new Error(`Workspace file changed before write: ${snapshot.filePath}`);
-					}
-				}
+				await verifySnapshot();
 				let evaluatedPlan = canonicalPlan;
 				if (evaluated.content !== canonicalPlan.content) {
 					evaluatedPlan = await this.workspace.writeText(canonicalPath, evaluated.content, {
 						expectedHash: canonicalPlan.contentHash,
 					});
 				}
-				currentPlanHash = planStateHash(evaluatedPlan.contentHash);
+				reviewedFiles[0]!.hash = evaluatedPlan.contentHash;
+				currentPlanHash = planSnapshotHash(reviewedFiles);
 				this.evaluatedPlanHashes.set(canonicalPath, currentPlanHash);
 				this.planFileHashes.delete(canonicalPath);
 			}
 
 			let newTasksCount = 0;
+			const addedIds: string[] = [];
 			let updatedTasksCount = 0;
 			const orderedPlanTaskIds: string[] = [];
-			const existingTasks = await this.listAllTasksFromApi({ includeHousekeeping: true });
+			const existingTasks = autoDiscover ? await this.listAllTasksFromApi({ includeHousekeeping: true }) : [];
 			const existingById = new Map(existingTasks.map((task) => [task.id, task]));
 
 			for (const filePath of planFiles) {
@@ -9471,6 +9546,8 @@ ${conflictList}
 
 				const dbTasks = tasksToDatabaseFormat(result.tasks);
 				orderedPlanTaskIds.push(...dbTasks.map((task) => task.id));
+				// A manual review checks readiness even when automatic task import is off.
+				if (!autoDiscover) continue;
 				const lastHash = this.planFileHashes.get(filePath);
 				if (lastHash === result.fileHash) {
 					continue;
@@ -9504,6 +9581,7 @@ ${conflictList}
 						});
 						if (created) {
 							newTasksCount++;
+							addedIds.push(created.id);
 							existingById.set(created.id, created);
 						} else {
 							fileSynchronized = false;
@@ -9544,7 +9622,7 @@ ${conflictList}
 				throw new Error(detail);
 			}
 
-			const latestTasks = await this.listAllTasksFromApi({ includeHousekeeping: true });
+			const latestTasks = autoDiscover ? await this.listAllTasksFromApi({ includeHousekeeping: true }) : [];
 			const existingIds = new Set(latestTasks.map((task) => task.id));
 			const seen = new Set<string>();
 			const orderedTasks: string[] = [];
@@ -9562,9 +9640,11 @@ ${conflictList}
 				if (!reordered) throw new Error(`Could not rank planned task ${taskId}`);
 			}
 
+			if (savedHash) await verifySnapshot();
 			await this.resumePlanningBlockedTasks();
 			await this.resumePlanningBlockedArms();
-			await this.reportPlanningGateReady();
+			const acceptedHash = planSnapshotHash(reviewedFiles.map(file => ({ ...file, path: relative(projectRoot, file.path) })));
+			await this.reportPlanningGateReady(acceptedHash, addedIds);
 			await this.reportBrainModelAccess(null);
 			if (currentPlanHash) this.planningErrorsByPlanHash.delete(currentPlanHash);
 			this.lastPlanningFailureFingerprint = null;
@@ -9594,9 +9674,10 @@ ${conflictList}
 				// or turning a concurrent edit into a durable plan-content failure.
 				this.evaluatedPlanHashes.clear();
 				if (currentPlanHash) this.planningErrorsByPlanHash.delete(currentPlanHash);
+				if (savedHash) throw new Error("The plan changed during review. This result no longer applies; open the latest saved revision.");
 				return false;
 			}
-			const shouldNotify = await this.reportPlanningGate(err);
+			const shouldNotify = await this.reportPlanningGate(err, { planHash: currentPlanHash, planSavedAt, evaluatedAt, reused });
 			const modelAccessIssue = getBrainModelAccessIssue(err);
 			if (modelAccessIssue) await this.reportBrainModelAccess(modelAccessIssue);
 			if (!shouldNotify) {
@@ -9606,10 +9687,9 @@ ${conflictList}
 					.update(`${planningState}\0${detail}`)
 					.digest("hex");
 			}
-			await this.blockTasksForPlanningFailure(err, currentPlanHash);
+			if (autoDiscover) await this.blockTasksForPlanningFailure(err, currentPlanHash);
+			if (savedHash) throw new Error(`${detail}\n\n${planningFailureNextStep(detail)}`);
 			return false;
-		} finally {
-			release();
 		}
 	}
 

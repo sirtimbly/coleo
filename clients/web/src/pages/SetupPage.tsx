@@ -6,11 +6,11 @@
  * task-regeneration workflows.
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Info, LoaderCircle, RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { Info, LoaderCircle, RefreshCw, X } from 'lucide-react';
 
 import { SetupFileSidebar } from '@/components/SetupFileSidebar';
 import { PrepareTasksModal } from '@/components/PrepareTasksModal';
-import { RegenerateTasksModal } from '@/components/RegenerateTasksModal';
+import { SavedPlanDialog } from '@/components/SavedPlanDialog';
 import { SetupWorkspaceToolbar } from '@/components/SetupWorkspaceToolbar';
 import {
   WorkbenchEmptyState,
@@ -18,6 +18,7 @@ import {
 } from '@/design-system/WorkbenchSurface';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { api, type ProjectSetupStatus } from '@/lib';
+import { ApiRequestError } from '@/lib/workspace-startup';
 import { dismissProjectSetupHelp, hasDismissedProjectSetupHelp, markProjectSetupOpened } from '@/lib/project-setup-visit';
 import { useWorkspaceOpenRoute, useWorkspaceSearchParams } from '@/workspace/route-context';
 
@@ -107,8 +108,7 @@ export function SetupPage() {
   const [saving, setSaving] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [prepareOpen, setPrepareOpen] = useState(false);
-  const [regenerateOpen, setRegenerateOpen] = useState(false);
-  const [showRegeneratedTasksBanner, setShowRegeneratedTasksBanner] = useState(false);
+  const [review, setReview] = useState<{ id?: string; error?: string; issue?: string; open: boolean } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [fileScope, setFileScope] = useState<SetupFileScope>('all');
@@ -119,11 +119,6 @@ export function SetupPage() {
     setEditorError(message ? { message, linkedFile } : null);
   }, []);
   const [hint, setHint] = useState<string | null>(null);
-  const [result, setResult] = useState<{
-    mode: 'ai' | 'structured';
-    taskCount: number;
-    formatterError?: string;
-  } | null>(null);
   const [openedModifiedAt, setOpenedModifiedAt] = useState<Map<string, string>>(() => new Map());
   const fileRequestRef = useRef(0);
 
@@ -249,7 +244,6 @@ export function SetupPage() {
 
     setFileScope(nextScope);
     setHint(null);
-    setResult(null);
     setError(null);
     if (targetPath === CANONICAL_PLAN_PATH) {
       const canonicalPlan = status.canonicalPlan;
@@ -280,7 +274,6 @@ export function SetupPage() {
     if (path === editor.path) return true;
     if (dirty && !window.confirm('Discard your unsaved edits and open another file?')) return false;
     setHint(null);
-    setResult(null);
     setError(null);
     void loadFileIntoEditor(path);
     return true;
@@ -290,7 +283,6 @@ export function SetupPage() {
     if (!editor || saving) return;
     if (dirty && !window.confirm('Discard your unsaved edits and open another file?')) return;
     setHint(null);
-    setResult(null);
     setError(null);
     if (!setupPathMatchesScope(path, fileScope, CANONICAL_PLAN_PATH)) setFileScope('all');
     void loadFileIntoEditor(path);
@@ -309,7 +301,6 @@ export function SetupPage() {
       readOnly: false,
     });
     setHint(null);
-    setResult(null);
     setError(null);
     setFileScope('plan');
   };
@@ -353,6 +344,15 @@ export function SetupPage() {
         };
       });
       setOpenedModifiedAt((current) => new Map(current).set(response.file.path, response.file.modifiedAt));
+      if (targetPath === CANONICAL_PLAN_PATH) {
+        if (response.evaluationId || response.evaluationError) {
+          setHint(null);
+          setReview({ id: response.evaluationId, error: response.evaluationError, open: true });
+        } else {
+          setReview(null);
+          setHint('Plan saved. This API did not return a review; check the planning gate on Brain.');
+        }
+      }
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save the file');
@@ -362,45 +362,23 @@ export function SetupPage() {
     }
   };
 
-  const openRegeneration = async () => {
-    if (dirty && !(await save())) return;
-    setRegenerateOpen(true);
-  };
-
-  const prepare = async () => {
+  const prepare = async (newGoal?: string) => {
     if (!editor || preparing) return;
     setPrepareOpen(true);
     setPreparing(true);
     setError(null);
-    setResult(null);
     try {
-      const response = await api.prepareProjectPlan({
-        sourcePath: editor.path,
-        content: editor.content,
-        expectedHash: editor.expectedHash,
-      });
-      setResult({
-        mode: response.mode,
-        taskCount: response.taskCount,
-        formatterError: response.formatterError,
-      });
-      setEditor({
-        path: response.canonicalPlan.path,
-        content: response.canonicalPlan.content,
-        expectedHash: response.canonicalPlan.contentHash,
-        savedContent: response.canonicalPlan.content,
-        readOnly: false,
-      });
-      setStatus((current) => current ? {
-        ...current,
-        required: false,
-        completed: true,
-        canonicalPlan: response.canonicalPlan,
-        canonicalTaskCount: response.taskCount,
-        taskCount: current.taskCount,
-      } : current);
+      const { draft, warning } = await api.draftProjectPlan(editor.content, newGoal);
+      setEditor(current => current === editor ? { ...current, content: draft } : current);
+      setHint(warning ? `Draft used local formatting: ${warning}` : 'Draft ready. Edit it, then use Save & check.');
+      setPreviewExpanded(false);
+      setPrepareOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to prepare tasks from the plan');
+      if (err instanceof ApiRequestError && err.status === 404) {
+        setError('This API does not support plan drafts yet. Restart the updated Coleo server and try again.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not draft the plan');
+      }
     } finally {
       setPreparing(false);
     }
@@ -451,13 +429,11 @@ export function SetupPage() {
         dirty={dirty}
         saving={saving}
         preparing={preparing}
-        hasContent={Boolean(editor.content.trim())}
         previewOpen={previewOpen}
         onFileScopeChange={changeFileScope}
-        onRegenerate={() => void openRegeneration()}
         onHelp={() => setHelpOpen(true)}
         onSave={() => void save()}
-        onPrepare={() => { setError(null); setResult(null); setPrepareOpen(true); }}
+        onPrepare={() => { setError(null); setPrepareOpen(true); }}
         onPreviewChange={() => { setPreviewOpen((current) => !current); setPreviewExpanded(false); }}
       />
 
@@ -469,7 +445,7 @@ export function SetupPage() {
             files open for editing; generated toolbar JSON snapshots open read-only. <span className="text-accent">●</span> marks <code>{PLAN_DIRECTORY}/</code> plan files,{' '}
             <span className="text-success">●</span> marks <code>{TEMPLATE_DIRECTORY}/</code> Arm templates, and{' '}
             <span className="text-warning">●</span> marks the rest of <code>.coleo/</code> configuration.
-            Preparing a plan creates project tasks.
+            Re-draft Plan opens an editable draft. Save &amp; check saves <code>.project/plan.md</code> and requests a Brain review.
           </p>
           <button
             type="button"
@@ -486,10 +462,13 @@ export function SetupPage() {
       <div className="setup-file-workspace">
         <SetupFileSidebar paths={scopedTreePaths} selectedPath={editor.path} recentDocuments={recentProjectDocuments}
           expandedPaths={EXPANDED_DIRECTORIES} decoratePath={decorateSetupPath} onSelect={selectPath}
-          onSelectRecent={selectDocument} onCreate={createPlan} busy={saving || preparing} hint={hint} />
+          onSelectRecent={selectDocument} hasPlan={Boolean(status.canonicalPlan)}
+          onCreate={status.canonicalPlan ? () => selectDocument(CANONICAL_PLAN_PATH) : createPlan} busy={saving || preparing} hint={hint} />
         <section className="setup-file-editor">
           <div className="setup-editor-heading">
             <p className="truncate font-mono text-xs" title={editor.path}>{editor.path}</p>
+            {isCanonicalPlan && review && <button type="button" className="text-xs underline"
+              onClick={() => setReview({ ...review, open: true })}>Last save review</button>}
             <p className="setup-editor-updated">Updated {formatLastUpdated(modifiedAtByPath.get(editor.path))}</p>
           </div>
 
@@ -514,7 +493,10 @@ export function SetupPage() {
           </Suspense> : null}
           </div>
 
-          {error ? (
+          {isCanonicalPlan && review?.issue && <p role="status" className="whitespace-pre-line border-t border-border px-3 py-2 text-xs">
+            <strong>Last save review:</strong> {review.issue}
+          </p>}
+          {error && !prepareOpen ? (
             <div role="alert" className="mt-2 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
               {error}
               {editorError?.linkedFile === requestedFile && editorError.linkedFile ? (
@@ -529,74 +511,21 @@ export function SetupPage() {
               ) : null}
             </div>
           ) : null}
-          {result ? (
-            <div role="status" className={`mt-2 rounded-md border px-3 py-2 text-xs ${result.formatterError ? 'border-warning/30 bg-warning/10 text-warning' : 'border-success/30 bg-success/10 text-success'}`}>
-              <div className="flex items-start gap-2">
-                {result.formatterError
-                  ? <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                  : <Check className="mt-0.5 h-4 w-4 shrink-0" />}
-                <div>
-                  <p className="font-medium">
-                    {result.formatterError ? 'Plan prepared with structured fallback' : 'Project plan prepared'}
-                  </p>
-                  <p className="mt-1 text-foreground/80">
-                    {result.taskCount} checklist items are ready in the canonical plan using {result.mode === 'ai' ? 'AI-assisted' : 'structured fallback'} formatting.
-                  </p>
-                  {result.formatterError ? (
-                    <>
-                      <p className="mt-1 text-foreground/80"><span className="font-medium text-warning">AI formatter problem:</span> {result.formatterError}</p>
-                      <p className="mt-1 text-foreground/80">
-                        On its next poll, the Brain checks whether the saved tasks can start. To generate missing deliverables, run Prepare tasks again.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="mt-1 text-foreground/80">On its next poll, the Brain evaluates the saved plan and its linked plan documents, then adds or updates tasks in the database.</p>
-                  )}
-                  {status.taskCount > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => openWorkspaceRoute({ pathname: '/tasks', search: '' }, 'tab')}
-                      className="mt-2 inline-block font-medium underline"
-                    >
-                      Review existing tasks
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          ) : null}
-          {!result && showRegeneratedTasksBanner && editor.path === CANONICAL_PLAN_PATH && status.taskCount > 0 ? (
-            <div role="status" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-xs">
-              <div className="flex items-center gap-2 text-success">
-                <Check className="h-4 w-4" />
-                <span>{status.taskCount} project tasks are ready for review.</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => openWorkspaceRoute({ pathname: '/tasks', search: '' }, 'tab')}
-                className="font-medium text-foreground underline"
-              >
-                Review tasks
-              </button>
-            </div>
-          ) : null}
         </section>
       </div>
-      {prepareOpen ? <PrepareTasksModal sourcePath={editor.path} running={preparing} error={error} result={result} onConfirm={() => void prepare()} onOpenInstructions={(template) => {
-        if (selectPath(`.coleo/src/brain/templates/plan-evaluation-${template}-prompt.jinja`)) {
+      {review?.open && <SavedPlanDialog key={review.id} id={review.id} queueError={review.error}
+        onClose={(issue) => setReview({ ...review, issue, open: false })} onReviewTasks={() => {
+          setReview({ ...review, open: false });
+          openWorkspaceRoute({ pathname: '/tasks', search: '?plan=review' }, 'tab');
+        }} />}
+      {prepareOpen ? <PrepareTasksModal hasContent={Boolean(editor.content.trim())} running={preparing} error={error} onConfirm={(goal) => void prepare(goal)} onOpenInstructions={(template) => {
+        const file = template === 'new-goal' ? 'plan-new-goal-system-prompt.jinja' : `plan-evaluation-${template}-prompt.jinja`;
+        if (selectPath(`.coleo/src/brain/templates/${file}`)) {
           setFileScope('coleo');
           setPreviewOpen(false);
           setPrepareOpen(false);
         }
       }} onClose={() => setPrepareOpen(false)} /> : null}
-      <RegenerateTasksModal
-        isOpen={regenerateOpen}
-        onClose={() => setRegenerateOpen(false)}
-        onRegenerated={() => {
-          setShowRegeneratedTasksBanner(true);
-          void load();
-        }}
-      />
     </div>
   );
 }

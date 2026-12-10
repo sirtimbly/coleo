@@ -272,6 +272,7 @@ export interface QueueMessage {
 }
 
 export type MessageType =
+	| "review_saved_plan"
   | "task_assignment"
   | "task_complete"
   | "task_validation"
