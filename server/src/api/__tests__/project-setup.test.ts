@@ -586,10 +586,12 @@ their existing workflow and ship with clear operational documentation.
 		});
 	});
 
-	async function approveAndPreview() {
-		const file = join(root, ".project/plan.md");
-		const canonicalHash = createHash("sha256").update(await readFile(file)).digest("hex");
-		const hash = createHash("sha256").update(`.project/plan.md\0${canonicalHash}`).digest("hex");
+	async function approveAndPreview(linkedPaths: string[] = []) {
+		const files = await Promise.all([".project/plan.md", ...linkedPaths].map(async path => {
+			const fileHash = createHash("sha256").update(await readFile(join(root, path))).digest("hex");
+			return `${path}\0${fileHash}`;
+		}));
+		const hash = createHash("sha256").update(files.join("\0")).digest("hex");
 		const saved = await updateInfrastructureHealth(db, [{ component: "brain_planning_gate", healthy: true }], { hash, addedIds: [] });
 		expect(saved.success).toBe(true);
 		const response = await app.request("/api/project-setup/task-changes");
@@ -808,5 +810,25 @@ Replace the duplicated queue with broader work units that preserve launch contex
 		expect((await workspace.readText(".project/plan.md"))?.content).toBe(text);
 		await workspace.writeText(".project/plan.md", `${text}\nNew direction`);
 		expect((await applyPreview(next.revision)).status).toBe(409);
+	});
+
+	it("matches repeated deliverables across linked documents on the next review", async () => {
+		const workspace = new LocalWorkspaceAccess(root);
+		const phase = "## Phase 1: Launch\n### Deliverables\n";
+		const item = "- [ ] Verify the release\n";
+		await workspace.writeText(".project/plan.md", `[Release checklist](release.md)\n\n${phase}${item}`);
+		await workspace.writeText(".project/release.md", phase + item.repeat(2));
+
+		const before = await approveAndPreview([".project/release.md"]);
+		expect(before.missing).toHaveLength(3);
+		const first = await applyPreview(before.revision, false, [], true);
+		expect(await first.json()).toMatchObject({ createdCount: 3 });
+
+		const after = await (await app.request("/api/project-setup/task-changes")).json();
+		expect(after.matching).toHaveLength(3);
+		expect(after.missing).toEqual([]);
+		expect(after.omitted).toEqual([]);
+		const retry = await applyPreview(after.revision, false, [], true);
+		expect(await retry.json()).toMatchObject({ createdCount: 0 });
 	});
 });

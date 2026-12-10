@@ -51,12 +51,15 @@ function compare(planned: PlannedTask[], queue: QueueTask[]) {
   const ids = new Set(byId.keys());
   for (const task of planned) {
     const subject = normalize(task.subject);
+    const sameUid = task.plan_line_uid && byUid.get(task.plan_line_uid);
     const sameId = byId.get(task.id);
-    const sameSubject = bySubject.get(subject);
-    const existing = (task.plan_line_uid && byUid.get(task.plan_line_uid))
-      || (sameId && normalize(sameId.subject) === subject && sameId)
-      || (sameSubject?.length === 1 && sameSubject[0]);
-    if (existing && !matched.has(existing.id)) {
+    const sameSubject = bySubject.get(subject) ?? [];
+    const existing = (sameUid && !matched.has(sameUid.id) && sameUid)
+      || (sameId && !matched.has(sameId.id) && normalize(sameId.subject) === subject && sameId)
+      // Repeated checklist items share a generated ID; later occurrences get a suffix on insert.
+      || sameSubject.find(candidate => !matched.has(candidate.id) &&
+        (sameSubject.length === 1 || candidate.id.startsWith(`${task.id}-`)));
+    if (existing) {
       matched.add(existing.id);
       continue;
     }
