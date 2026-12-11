@@ -13,6 +13,7 @@ from .modules import (MODULES, brain_action, collection, inspect_record, overvie
 from .presentation import clean
 from .workspace_widgets import ColumnDivider, WorkspaceColumns
 from .detail_document import DetailDocument
+from .resource_editor import ResourceEditor
 
 
 class ModulePicker(ModalScreen):
@@ -107,6 +108,7 @@ class ModuleSurface(MessagePump):
             yield Button("Refresh", id="module-refresh")
             yield Button("Previous", id="module-previous")
             yield Button("Next", id="module-next")
+            yield Button("Edit as card", id="module-edit", disabled=True)
             yield Button("Start Brain", id="brain-start")
             yield Button("Stop Brain", id="brain-stop")
         with Horizontal(id="module-controls"):
@@ -143,6 +145,7 @@ class ModuleSurface(MessagePump):
         for selector in ("#module-body", "#module-controls", "#module-previous", "#module-next", "#module-sidebar-toggle"):
             self.query_one(selector).display = is_collection
         self.query_one("#module-overview").display = not is_collection
+        self.query_one("#module-edit").display = is_collection
         for selector in ("#brain-start", "#brain-stop"):
             self.query_one(selector).display = self.module == "brain"
         select = self.query_one("#module-filter", OptionList)
@@ -209,6 +212,8 @@ class ModuleSurface(MessagePump):
             actions[event.button.id]()
         elif event.button.id in ("brain-start", "brain-stop"):
             self.control_brain(event.button.id.removeprefix("brain-"))
+        elif event.button.id == "module-edit":
+            self.open_editor()
 
     def poll(self):
         if not self.is_loading and not self.acting:
@@ -280,6 +285,7 @@ class ModuleSurface(MessagePump):
         self.query_one("#module-status", Static).update(clean(status))
         self.query_one("#module-next", Button).disabled = self.is_loading or not self.snapshot or self.snapshot.get("nextOffset") is None
         self.query_one("#module-previous", Button).disabled = self.is_loading or self.page_offset == 0
+        self.query_one("#module-edit", Button).disabled = not self.selected or self.is_loading or self.acting
         brain = (self.snapshot or {}).get("sources", {}).get("brain", {}).get("brain", {})
         unhealthy = self.acting or self.is_loading or bool(self.error) or not brain or bool((self.snapshot or {}).get("errors"))
         self.query_one("#brain-start", Button).disabled = unhealthy or brain.get("status") == "running"
@@ -305,6 +311,7 @@ class ModuleSurface(MessagePump):
     @on(DataTable.RowSelected, "#module-grid")
     def inspect_row(self, event):
         self.selected = event.row_key.value
+        self.render_snapshot()
         self.query_one("#module-detail", DetailDocument).update("Loading detail…")
         self.add_class("detail-open")
         self.query_one(WorkspaceColumns).add_class("inspecting")
@@ -319,6 +326,26 @@ class ModuleSurface(MessagePump):
         except Exception as exc:
             if version == self.generation and identifier == self.selected:
                 self.query_one("#module-detail", DetailDocument).update("Detail unavailable: " + clean(exc))
+
+    @work(exclusive=True, group="module-editor")
+    async def open_editor(self):
+        if not self.selected or self.module not in ("tasks", "bugs") or self.acting:
+            return
+        module, identifier, version = self.module, self.selected, self.generation
+        self.acting = True
+        self.render_snapshot()
+        try:
+            result = await inspect_record(self.api, module, identifier)
+            if version == self.generation and identifier == self.selected and module == self.module:
+                def saved(changed):
+                    if changed and module == self.module:
+                        self.action_refresh()
+                self.app.push_screen(ResourceEditor(self.api, module, result["item"]), saved)
+        except Exception as exc:
+            self.error = str(exc)
+        finally:
+            self.acting = False
+            self.render_snapshot()
 
     @work(group="brain-action", exclusive=False)
     async def control_brain(self, action):

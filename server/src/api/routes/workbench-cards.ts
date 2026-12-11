@@ -4,6 +4,8 @@ import { Hono } from "hono";
 import { HttpError } from "../middleware";
 import { broadcast } from "../websocket";
 import { upsertAttention } from "./workbench-attention";
+import { createTasksRoutes } from "./tasks";
+import { createBugsRoutes } from "./bugs";
 
 import type { Database } from "bun:sqlite";
 import type {
@@ -204,6 +206,39 @@ function requireCurrentVersion(
 	}
 }
 
+// Dispatch through the canonical resource routes so card edits preserve task
+// lifecycle, plan synchronization, assignment cleanup, and version checks.
+async function updateResource(
+	db: Database,
+	kind: "task" | "bug",
+	id: string,
+	changes: Record<string, string | number | null>,
+	expectedVersion?: string,
+): Promise<void> {
+	if (kind === "task" && changes.status !== undefined) {
+		const current = db.query("SELECT status FROM tasks WHERE id = ?").get(id) as { status: string } | null;
+		// An unchanged selector must not release an existing assignment.
+		if (current?.status === changes.status) delete changes.status;
+	}
+	const routes = new Hono<CardContext>();
+	routes.use("*", async (c, next) => {
+		c.set("db", db);
+		await next();
+	});
+	routes.onError((error) => { throw error; });
+	if (kind === "task") routes.route("/", createTasksRoutes());
+	else routes.route("/", createBugsRoutes());
+	const response = await routes.request(`/${encodeURIComponent(id)}`, {
+		method: "PATCH",
+		headers: {
+			"content-type": "application/json",
+			...(expectedVersion ? { "X-Coleo-Expected-Version": expectedVersion } : {}),
+		},
+		body: JSON.stringify(changes),
+	});
+	if (!response.ok) throw new HttpError(response.status, "Resource update failed");
+}
+
 export function createWorkbenchCardRoutes() {
 	const app = new Hono<CardContext>();
 
@@ -380,46 +415,27 @@ export function createWorkbenchCardRoutes() {
 			}
 			const phase = optionalText(request.inputs, "phase", 200);
 			const domain = optionalText(request.inputs, "domain", 200);
-			const updatedAt = new Date().toISOString();
-			const columns = ["subject = ?", "description = ?"];
-			const values: Array<string | number | null> = [subject, description];
 			const changes: Record<string, string | number | null> = { subject, description };
+			if (request.inputs.status !== undefined) {
+				if (typeof request.inputs.status !== "string") throw HttpError.badRequest("status is invalid");
+				changes.status = request.inputs.status;
+			}
 			if (priority !== undefined) {
-				columns.push("priority = ?");
-				values.push(priority);
 				changes.priority = priority;
 			}
 			if (dueDate !== undefined) {
-				columns.push("due_date = ?");
-				values.push(dueDate);
 				changes.dueDate = dueDate;
 			}
 			if (progress !== undefined) {
-				columns.push("progress = ?");
-				values.push(progress);
 				changes.progress = progress;
 			}
 			if (phase !== undefined) {
-				columns.push("phase = ?");
-				values.push(phase);
 				changes.phase = phase;
 			}
 			if (domain !== undefined) {
-				columns.push("domain = ?");
-				values.push(domain);
 				changes.domain = domain;
 			}
-			columns.push("updated_at = ?");
-			values.push(updatedAt, resource.id);
-			const update = db.run(
-				`UPDATE tasks SET ${columns.join(", ")} WHERE id = ?`,
-				values,
-			);
-			if (update.changes === 0) throw HttpError.notFound(`Task not found: ${resource.id}`);
-			broadcast("tasks", "task.updated", {
-				taskId: resource.id,
-				changes,
-			});
+			await updateResource(db, "task", resource.id, changes, request.expectedResourceVersion);
 			return c.json({
 				result: completeAction(db, auditId, request, result(request, "Task saved", {
 					pathname: "/tasks",
@@ -436,16 +452,19 @@ export function createWorkbenchCardRoutes() {
 			const description = typeof request.inputs.description === "string"
 				? request.inputs.description.slice(0, 100_000)
 				: "";
-			const updatedAt = new Date().toISOString();
-			const update = db.run(
-				"UPDATE bugs SET title = ?, description = ?, updated_at = ? WHERE id = ?",
-				[title, description, updatedAt, resource.id],
-			);
-			if (update.changes === 0) throw HttpError.notFound(`Bug not found: ${resource.id}`);
-			broadcast("bugs", "bug.updated", {
-				bugId: resource.id,
-				changes: { title, description },
-			});
+			const changes: Record<string, string | number | null> = { title, description };
+			for (const [field, allowed] of [
+				["status", ["open", "investigating", "fixing", "verifying", "resolved", "closed"]],
+				["priority", ["critical", "high", "medium", "low"]],
+			] as const) {
+				const value = request.inputs[field];
+				if (value === undefined) continue;
+				if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
+					throw HttpError.badRequest(`${field} is invalid`);
+				}
+				changes[field] = value;
+			}
+			await updateResource(db, "bug", resource.id, changes, request.expectedResourceVersion);
 			return c.json({
 				result: completeAction(db, auditId, request, result(request, "Bug saved", {
 					pathname: "/bugs",

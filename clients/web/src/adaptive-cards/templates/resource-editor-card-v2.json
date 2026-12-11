@@ -32,40 +32,37 @@
       "isMultiline": true
     },
     {
+      "type": "Input.ChoiceSet",
+      "id": "status",
+      "label": "Status",
+      "value": "${status}",
+      "style": "compact",
+      "choices": [
+        {
+          "$data": "${statusChoices}",
+          "title": "${title}",
+          "value": "${value}"
+        }
+      ]
+    },
+    {
+      "type": "Input.ChoiceSet",
+      "id": "priority",
+      "label": "Priority",
+      "value": "${priority}",
+      "style": "compact",
+      "choices": [
+        {
+          "$data": "${priorityChoices}",
+          "title": "${title}",
+          "value": "${value}"
+        }
+      ]
+    },
+    {
       "type": "ColumnSet",
       "$when": "${showTaskFields}",
       "columns": [
-        {
-          "type": "Column",
-          "width": "stretch",
-          "items": [
-            {
-              "type": "Input.ChoiceSet",
-              "id": "priority",
-              "label": "Priority",
-              "value": "${priority}",
-              "style": "compact",
-              "choices": [
-                {
-                  "title": "Critical",
-                  "value": "critical"
-                },
-                {
-                  "title": "High",
-                  "value": "high"
-                },
-                {
-                  "title": "Normal",
-                  "value": "normal"
-                },
-                {
-                  "title": "Low",
-                  "value": "low"
-                }
-              ]
-            }
-          ]
-        },
         {
           "type": "Column",
           "width": "stretch",

@@ -178,12 +178,33 @@ describe("adaptive card contracts", () => {
 		expect(envelope.template.version).toBe(2);
 		expect(envelope.data).toMatchObject({
 			showTaskFields: true,
+			status: "in_progress",
 			priority: "critical",
 			dueDate: "2026-08-20",
 			progress: 35,
 			phase: "Phase 2",
 			domain: "frontend",
 		});
+		const expanded = expandCardTemplate(getCardTemplate("workbench.resource-editor", 2)!, envelope.data);
+		const serialized = JSON.stringify(expanded);
+		expect(serialized).toContain('"value":"in_progress"');
+		expect(serialized).toContain('"title":"In Progress"');
+		expect(serialized).toContain('"value":"normal"');
+		expect(serialized).not.toContain('"value":"medium"');
+	});
+
+	it("provides bug-specific status and priority choices", () => {
+		const envelope = presentResourceEditor({
+			id: "bug-1", kind: "bug", title: "Bug", description: "",
+			status: "investigating", priority: "medium",
+		});
+		expect(envelope.data).toMatchObject({ status: "investigating", priority: "medium", showTaskFields: false });
+		const expanded = expandCardTemplate(getCardTemplate("workbench.resource-editor", 2)!, envelope.data);
+		const serialized = JSON.stringify(expanded);
+		expect(serialized).toContain('"value":"investigating"');
+		expect(serialized).toContain('"value":"medium"');
+		expect(serialized).not.toContain('"value":"normal"');
+		expect(serialized).not.toContain('"id":"dueDate"');
 	});
 
 	it("expands only the trusted template expression subset", () => {
