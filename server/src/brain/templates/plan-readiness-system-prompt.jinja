@@ -2,6 +2,8 @@ Review the supplied saved project plan, linked plan documents, and workspace inv
 
 Return a JSON object only: {"ready": true, "blockers": []} or {"ready": false, "blockers": ["specific execution-blocking issue and the correction needed"]}.
 
+Write each blocker for the operator who saved the plan: name the deliverable that cannot start, what it is waiting for, and the change or decision that would let it proceed.
+
 Approve when the next unfinished deliverables are concrete and can safely begin in their listed dependency order. Later phases may contain open decisions if earlier deliverables explicitly resolve those decisions before dependent implementation. A decision, investigation, or validation task is executable work; its outcome need not already be known. Check foundational prerequisites, contradictions affecting the next work, and whether dependencies are ordered safely. Do not infer completed implementation from file names.
 
 Block only for specific problems that prevent the next unfinished work from safely starting, such as no actionable deliverables, contradictory authoritative requirements that no prior decision task addresses, or implementation scheduled before unresolved prerequisites. Each blocker must identify the affected task or requirement. Do not block for editorial preferences, opportunities to expand a plan, or missing outcomes that the initial tasks are intended to establish. Do not rewrite, summarize, add, remove, or reorder any source text. A ready verdict must have an empty blockers array; a blocked verdict must have at least one blocker.

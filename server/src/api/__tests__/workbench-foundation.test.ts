@@ -269,6 +269,7 @@ describe("workbench foundation", () => {
 				actionId: "save-resource",
 				title: "After",
 				description: "After detail",
+				status: "completed",
 				priority: "high",
 				dueDate: "2026-08-20",
 				progress: "45",
@@ -287,18 +288,22 @@ describe("workbench foundation", () => {
 			result: { ok: boolean; clientActionId: string };
 		}).result).toMatchObject({ ok: true, clientActionId: "action-test" });
 		expect(db.query(
-			`SELECT subject, description, priority, due_date AS dueDate,
+			`SELECT subject, description, status, priority, due_date AS dueDate,
 			        progress, phase, domain
 			 FROM tasks WHERE id = ?`,
 		).get("card-task")).toEqual({
 			subject: "After",
 			description: "After detail",
+			status: "completed",
 			priority: "high",
 			dueDate: "2026-08-20",
 			progress: 45,
 			phase: "Phase 2",
 			domain: "frontend",
 		});
+		expect((db.query("SELECT completed_at FROM tasks WHERE id = 'card-task'").get() as {
+			completed_at: string | null;
+		}).completed_at).not.toBeNull();
 		const duplicate = await app.request("/workbench/cards/actions", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -337,6 +342,73 @@ describe("workbench foundation", () => {
 			}),
 		});
 		expect(rejected.status).toBe(400);
+	});
+
+	it("preserves task assignment on unchanged status and validates status before saving", async () => {
+		const app = createTestApp();
+		const now = new Date().toISOString();
+		db.run(
+			`INSERT INTO arms (id, name, domain, harness, status, created_at, updated_at)
+			 VALUES ('card-arm', 'Card arm', 'general', 'opencode', 'idle', ?, ?)`, [now, now],
+		);
+		db.run(
+			`INSERT INTO tasks (id, subject, description, status, priority, source_type, assigned_to, created_at, updated_at)
+			 VALUES ('assigned-card-task', 'Before', '', 'pending', 'normal', 'manual', 'card-arm', ?, ?)`, [now, now],
+		);
+		const body = {
+			envelopeId: "edit:task:assigned-card-task",
+			template: { id: "workbench.resource-editor", version: 2 },
+			actionId: "save-resource", verb: "task.update",
+			resource: { kind: "task", id: "assigned-card-task" },
+			inputs: { title: "After", description: "", status: "pending", priority: "high" },
+			clientActionId: "assigned-card-save",
+		};
+		const send = (value: unknown) => app.request("/workbench/cards/actions", {
+			method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value),
+		});
+		expect((await send({
+			...body, inputs: { ...body.inputs, status: "open" }, clientActionId: "bad-task-status",
+		})).status).toBe(400);
+		expect((await send(body)).status).toBe(200);
+		expect(db.query("SELECT status, priority, assigned_to FROM tasks WHERE id = 'assigned-card-task'").get())
+			.toEqual({ status: "pending", priority: "high", assigned_to: "card-arm" });
+	});
+
+	it("saves bug status and priority and rejects invalid or stale card edits", async () => {
+		const app = createTestApp();
+		const now = "2026-01-01T00:00:00.000Z";
+		db.run(
+			`INSERT INTO bugs (id, title, description, status, priority, source, created_at, updated_at)
+			 VALUES ('card-bug', 'Before', 'Details', 'open', 'medium', 'human_reported', ?, ?)`,
+			[now, now],
+		);
+		const body = {
+			envelopeId: "edit:bug:card-bug",
+			template: { id: "workbench.resource-editor", version: 2 },
+			actionId: "save-resource",
+			verb: "bug.update",
+			resource: { kind: "bug", id: "card-bug" },
+			inputs: { title: "After", description: "Updated", status: "fixing", priority: "critical" },
+			expectedResourceVersion: now,
+			clientActionId: "bug-save",
+		};
+		const send = (value: unknown) => app.request("/workbench/cards/actions", {
+			method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value),
+		});
+		for (const inputs of [{ ...body.inputs, status: "completed" }, { ...body.inputs, priority: "normal" }]) {
+			expect((await send({ ...body, inputs })).status).toBe(400);
+		}
+		expect((await send(body)).status).toBe(200);
+		expect(db.query("SELECT title, description, status, priority FROM bugs WHERE id = 'card-bug'").get())
+			.toEqual({ title: "After", description: "Updated", status: "fixing", priority: "critical" });
+		expect((await send({ ...body, clientActionId: "stale-bug-save" })).status).toBe(409);
+		// Legacy cards do not submit the new fields; those saves must preserve them.
+		expect((await send({
+			...body, template: { ...body.template, version: 1 }, clientActionId: "legacy-bug-save",
+			expectedResourceVersion: undefined, inputs: { title: "Legacy", description: "" },
+		})).status).toBe(200);
+		expect(db.query("SELECT status, priority FROM bugs WHERE id = 'card-bug'").get())
+			.toEqual({ status: "fixing", priority: "critical" });
 	});
 
 	it("restores persisted card panels by opaque instance identity", async () => {

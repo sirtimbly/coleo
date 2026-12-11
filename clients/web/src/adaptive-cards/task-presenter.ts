@@ -98,6 +98,7 @@ export function presentTaskCard(
 			kind: "task",
 			title: task.subject,
 			description: task.description,
+			status: task.status,
 			resourceVersion: task.updatedAt,
 			creator,
 			taskFields: {

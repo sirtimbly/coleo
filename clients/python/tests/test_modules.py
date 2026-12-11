@@ -5,13 +5,14 @@ from copy import deepcopy
 
 import httpx
 import pytest
-from textual.widgets import DataTable, Input, Markdown, OptionList, Static
+from textual.widgets import DataTable, Input, Markdown, OptionList, Select, Static, TextArea
 
 from coleo_inbox.api import Api
 from coleo_inbox.detail_document import DetailDocument
 from coleo_inbox.cli import run
 from coleo_inbox.module_app import ModuleApp, ModulePicker
 from coleo_inbox.modules import collection, inspect_record
+from coleo_inbox.resource_editor import ResourceEditor
 
 
 def test_named_views_cannot_shadow_domain_commands(protocol):
@@ -64,6 +65,67 @@ class DomainProtocol:
 
     def api(self):
         return Api("http://fixture", transport=httpx.MockTransport(self.handle))
+
+@pytest.mark.parametrize("module,size", [("tasks", (140, 40)), ("bugs", (70, 30))])
+async def test_card_editor_saves_status_priority_and_preserves_drafts_on_error(module, size):
+    protocol = DomainProtocol()
+    saved = []
+    fail = True
+
+    def handle(request):
+        if request.url.path == "/api/workbench/cards/actions":
+            saved.append(json.loads(request.content))
+            if fail:
+                return httpx.Response(503, json={"error": "Save unavailable; try again"})
+            return httpx.Response(200, json={"result": {"ok": True}})
+        if request.url.path == f"/api/{module}/{module}-0":
+            return httpx.Response(200, json={module[:-1]: {
+                "id": f"{module}-0", "title": "Before", "description": "Before detail",
+                "status": "pending" if module == "tasks" else "open",
+                "priority": "normal" if module == "tasks" else "medium",
+                "updatedAt": "2026-01-01T00:00:00.000Z",
+            }})
+        return protocol.handle(request)
+
+    api = Api("http://fixture", transport=httpx.MockTransport(handle))
+    app = ModuleApp(api, module, live=False)
+    async with app.run_test(size=size) as pilot:
+        await pilot.pause()
+        app.query_one(DataTable).focus()
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.click("#module-edit")
+        await pilot.pause()
+        assert isinstance(app.screen, ResourceEditor)
+        editor = app.screen
+        assert editor.query_one("#edit-status", Select).value == ("pending" if module == "tasks" else "open")
+        assert editor.query_one("#edit-priority", Select).value == ("normal" if module == "tasks" else "medium")
+        editor.query_one("#edit-title", Input).value = "After"
+        editor.query_one("#edit-description", TextArea).load_text("Updated description")
+        editor.query_one("#edit-status", Select).value = "completed" if module == "tasks" else "fixing"
+        editor.query_one("#edit-priority", Select).value = "critical"
+        editor.save()
+        await pilot.pause()
+        assert app.screen is editor
+        assert "Save unavailable" in str(editor.query_one("#edit-error", Static).content)
+        assert editor.query_one("#edit-title", Input).value == "After"
+        fail = False
+        editor.save()
+        await pilot.pause()
+        assert not isinstance(app.screen, ResourceEditor)
+        assert saved[-1]["inputs"] == {
+            "title": "After", "description": "Updated description",
+            "status": "completed" if module == "tasks" else "fixing", "priority": "critical",
+        }
+        assert saved[-1]["expectedResourceVersion"] == "2026-01-01T00:00:00.000Z"
+        assert saved[0]["clientActionId"] == saved[1]["clientActionId"]
+        await pilot.click("#module-edit")
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, ResourceEditor)
+        assert len(saved) == 2
+    await api.close()
 
 
 async def test_domain_cli_paging_details_actions_and_partial_dashboard():

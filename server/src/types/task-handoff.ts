@@ -4,8 +4,8 @@ const nonEmptyString = z.string().trim().min(1);
 
 /** Metadata required before prepared work can enter the execution queue. */
 export const taskPreparationSchema = z.object({
-	subject: nonEmptyString.describe("Clear title for the task"),
-	description: nonEmptyString.describe("Detailed requirements for the task"),
+	subject: nonEmptyString.describe("Name the action and the affected feature or workflow in one line that makes sense outside the parent task or plan."),
+	description: nonEmptyString.describe("Explain what needs to change, why it is needed, and the intended result for a reader who has not seen the planning discussion. Use the known requirements and constraints."),
 	priority: z.enum(["low", "normal", "high"]).default("normal"),
 	sourceRef: nonEmptyString.describe("Plan reference authorizing this task"),
 	acceptanceCriteria: z.array(nonEmptyString).min(1).describe("Conditions defining completion"),

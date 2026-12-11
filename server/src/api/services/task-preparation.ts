@@ -159,8 +159,8 @@ ${discussionText}
 ${"=".repeat(40)}
 
 Return ONLY a JSON object (no markdown fences, no commentary) with these exact keys:
-- subject: a concise, imperative task title
-- description: a detailed explanation of what needs to be done, including background and motivation
+- subject: a one-line action naming the affected feature and intended result. It must make sense in the task list without the discussion.
+- description: explain the current situation, requested change, and why it matters to someone new to the discussion. Distinguish agreed requirements from open questions; do not guess at missing context.
 - context: relevant implementation context, constraints, and helpful pointers
 - requirements: an array of concrete, verifiable requirements
 - acceptanceCriteria: an array of specific conditions that define "done"
