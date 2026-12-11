@@ -22,7 +22,7 @@ You are analyzing the terminal output of an AI coding agent (arm) to determine i
 {
   "isStuck": boolean,
   "stuckType": "asking_question" | "waiting_approval" | "looping" | "error" | "idle_too_long" | "unknown" | null,
-  "reasoning": "brief explanation",
+  "reasoning": "Explain what the arm was trying to do and what the output shows. If progress has stopped, name the obstacle or unanswered question so a human can understand it without the transcript.",
   "suggestedAction": "answer" | "approve" | "restart" | "compact" | "escalate" | "prompt" | null,
   "suggestedResponse": "what to tell the arm if action is 'answer' or 'prompt'",
   "confidence": 0.0 to 1.0

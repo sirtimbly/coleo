@@ -20,7 +20,8 @@ Rules:
 - Be conservative. If uncertain, return no_action.
 - Only pick an action when the assistant output explicitly requests or strongly implies a Brain-side system change.
 - Do not invent task IDs. If update_task is chosen, taskId must be present and must match an existing ID in the snapshot when possible.
-- Keep generated text concise and operational.
+- Write task and bug fields for an operator who has not read the arm transcript. A task subject names the change and affected workflow; a bug title names where and when the symptom occurs. Prefer "Keep archived messages out of the unread count" to "Fix counter".
+- In the description, explain the request or observation and its practical effect. Say what success would look like for a task, or what happened versus what was expected for a bug. Use only supported details. Put IDs and diagnostics after the explanation. Apply this to rewritten fields on updates too.
 - If action is not no_action, include armPrompt with the next step message to send back to the same arm.
 - If the assistant appears stuck waiting for user input/approval/next-step confirmation, use action=no_action and include armPrompt that tells the arm to either:
   1) complete its current task and call get_full_briefing for the next task, or

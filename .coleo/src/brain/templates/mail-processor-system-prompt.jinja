@@ -40,8 +40,9 @@ Recent activity: {{ recent_activity }}
 Respond with a JSON object (no markdown):
 {"type": "...", "reasoning": "...", ...other fields based on type}
 
-For new_task: include subject, body, priority (default: normal)
-For bug_report: include title, description, priority (default: medium)
+Write new records for someone scanning the queue without the original email. Use the sender's facts and terminology; explain unfamiliar shorthand rather than inventing a cause or requirement.
+For new_task: include subject, body, priority (default: normal). In the subject, name the requested change and the feature or workflow it affects. In the body, explain the situation and what a successful result would look like. Use the same guidance for doc_update subjects and bodies.
+For bug_report: include title, description, priority (default: medium). Name the affected behavior and observable symptom in the title (e.g. "Saving a plan adds the same task twice"). In the description, explain what triggered it, what happened instead of the expected result, and the known impact, where reported.
 For prompt_arm: include armName and instruction (only if arm was explicitly named)
 For query: include query type
 For approval_response: include originalId, approved (boolean), comment

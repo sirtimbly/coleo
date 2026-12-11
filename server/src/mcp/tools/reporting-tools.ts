@@ -47,8 +47,8 @@ export function registerReportingTools(server: McpServer): void {
 					.describe(
 						"Type of discovery: exploration kinds (missing_context, ambiguous_requirement, potential_blocker, related_code, suggested_approach) or implementation kinds (test_failure, unused_code, security_issue, performance, pattern, other)",
 					),
-				title: z.string().describe("Brief title"),
-				details: z.string().describe("Detailed description"),
+				title: z.string().describe("Name the affected feature and what you discovered, in a line that makes sense as an email subject."),
+				details: z.string().describe("Explain what you observed, where, and why it matters to someone who has not followed the task. Distinguish evidence from a suspected explanation."),
 				file: z.string().optional().describe("Related file path"),
 				line: z.number().optional().describe("Line number if applicable"),
 				severity: z
@@ -265,7 +265,7 @@ export function registerReportingTools(server: McpServer): void {
 					.describe("Type of dependency"),
 				description: z
 					.string()
-					.describe("Description of the dependency relationship"),
+					.describe("Explain which work depends on this prerequisite and what cannot proceed without it."),
 				severity: z
 					.enum(["info", "warning", "blocking"])
 					.optional()
@@ -326,11 +326,11 @@ export function registerReportingTools(server: McpServer): void {
 			description:
 				"Report a bug encountered during task execution. Use this for compilation errors, test failures, runtime crashes, or other issues that prevent task completion.",
 			inputSchema: {
-				title: z.string().describe("Brief title describing the bug"),
+				title: z.string().describe("Name the affected workflow and observable failure in one line, understandable outside this task."),
 				description: z
 					.string()
 					.describe(
-						"Detailed description of the bug, including steps to reproduce and error messages",
+						"Explain what triggered the failure, what happened versus what was expected, and what it prevents. Include known reproduction steps and relevant error messages; do not guess at the cause.",
 					),
 				source: z
 					.enum(["arm_reported", "human_reported", "system_detected"])
