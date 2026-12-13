@@ -25,6 +25,8 @@ export function presentBugCard(
 			kind: "bug",
 			title: bug.title,
 			description: bug.description,
+			status: bug.status,
+			priority: bug.priority,
 			resourceVersion: bug.updatedAt,
 			creator,
 		});

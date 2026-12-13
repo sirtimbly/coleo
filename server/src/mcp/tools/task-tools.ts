@@ -80,7 +80,7 @@ export function registerTaskTools(server: McpServer): void {
 				"Send an asynchronous completion report for a task with a summary. The brain processes it from the command queue.",
 			inputSchema: {
 				task_id: z.string().describe("The ID of the task"),
-				summary: z.string().describe("Summary of what was done"),
+				summary: z.string().describe("Tell the operator what changed, where they can see the result, and how it was verified, using the evidence available."),
 				artifacts: z
 					.array(z.string())
 					.optional()
@@ -156,7 +156,7 @@ export function registerTaskTools(server: McpServer): void {
 					),
 				summary: z
 					.string()
-					.describe("Summary of current progress or completion state"),
+					.describe("Explain what has been achieved or is blocked and what that means for the task, without assuming the operator has read prior reports."),
 				issues: z
 					.array(z.string())
 					.optional()
@@ -276,7 +276,7 @@ export function registerTaskTools(server: McpServer): void {
 				reason: z
 					.string()
 					.optional()
-					.describe("Updated concrete blocker; required for still_blocked"),
+					.describe("Explain what cannot proceed and why; if a human must act, name the decision or input needed. Required for still_blocked."),
 				category: z
 					.enum(["dependency", "bug", "file_claim", "environment", "human", "arm", "unknown"])
 					.optional()

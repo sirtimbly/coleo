@@ -81,7 +81,8 @@ source without exposing credentials.
 
 Start with [How planning works](./how-planning-works) in the web client. Once
 the Brain accepts your plan, follow a task from the queue to completion in
-[Task Workflow](./task-workflow).
+[Task Workflow](./task-workflow). When work needs your decision or approval,
+open the [Inbox](./inbox).
 
 For container deployment, use the [Docker guide](./docker). For component
 boundaries and access controls, see [Components](../architecture/components) and

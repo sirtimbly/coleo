@@ -110,8 +110,48 @@ test("uses one task card with explicit detail and edit modes", async ({ page }) 
 	await page.getByRole("menuitem", { name: "Edit task card" }).click();
 	await expect(page.locator('[data-card-template="workbench.resource-editor@2"]')).toBeVisible();
 	await expect(detailCard).toHaveCount(0);
+	const editor = page.locator('[data-card-template="workbench.resource-editor@2"]');
+	await expect(editor.getByLabel("Status", { exact: true })).toHaveValue("pending");
+	await expect(editor.getByLabel("Priority", { exact: true })).toHaveValue("normal");
+	await editor.getByLabel("Status", { exact: true }).selectOption("completed");
+	await editor.getByLabel("Priority", { exact: true }).selectOption("critical");
+	await expect(editor.getByLabel("Status", { exact: true })).toHaveValue("completed");
+	await expect(editor.getByLabel("Priority", { exact: true })).toHaveValue("critical");
+	const saved = page.waitForRequest((request) => request.url().endsWith("/api/workbench/cards/actions"));
+	await editor.getByRole("button", { name: "Save changes" }).click();
+	expect((await saved).postDataJSON()).toMatchObject({
+		verb: "task.update", resource: { kind: "task", id: task.id },
+		inputs: { status: "completed", priority: "critical" },
+	});
+	await expect(detailCard).toBeVisible();
+	await page.getByRole("button", { name: "Edit task or change status" }).click();
+	await page.getByRole("menuitem", { name: "Edit task card" }).click();
 
 	await page.getByRole("button", { name: "Edit task or change status" }).click();
 	await page.getByRole("menuitem", { name: "Cancel card editing" }).click();
 	await expect(page.locator('[data-card-template="workbench.resource-detail@2"]')).toBeVisible();
+});
+
+test("edits bug status and priority from the persisted card panel", async ({ page }) => {
+	await installMockApi(page, { bugs: [{
+		id: "bug-card", title: "Bug card editor", description: "Fix the report.",
+		status: "investigating", priority: "medium", source: "human_reported",
+		createdAt: task.createdAt, updatedAt: task.updatedAt, metadata: {},
+	}] });
+	await page.setViewportSize({ width: 420, height: 900 });
+	await page.goto("/bugs?bug=bug-card");
+	await page.getByRole("button", { name: "Edit as card", exact: true }).click();
+	const editor = page.locator('[data-card-template="workbench.resource-editor@2"]');
+	await expect(editor).toBeVisible();
+	await expect(editor.getByLabel("Status", { exact: true })).toHaveValue("investigating");
+	await expect(editor.getByLabel("Priority", { exact: true })).toHaveValue("medium");
+	await editor.getByLabel("Status", { exact: true }).selectOption("fixing");
+	await editor.getByLabel("Priority", { exact: true }).selectOption("critical");
+	const saved = page.waitForRequest((request) => request.url().endsWith("/api/workbench/cards/actions"));
+	await editor.getByRole("button", { name: "Save changes" }).click();
+	expect((await saved).postDataJSON()).toMatchObject({
+		verb: "bug.update", resource: { kind: "bug", id: "bug-card" },
+		expectedResourceVersion: task.updatedAt,
+		inputs: { status: "fixing", priority: "critical" },
+	});
 });

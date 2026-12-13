@@ -161,10 +161,10 @@ export function createMcpServer(): McpServer {
 			description:
 				"Ask the human for approval before taking a significant action",
 			inputSchema: {
-				action: z.string().describe("What you want to do"),
+				action: z.string().describe("Name the proposed action and what it affects. This appears after 'Approval needed:' in the human's email subject."),
 				context: z
 					.string()
-					.describe("Why this needs approval and any relevant details"),
+					.describe("Explain why a decision is needed and what approving the action would change, for someone who has not read the task discussion."),
 				options: z
 					.array(z.string())
 					.optional()
@@ -200,8 +200,8 @@ export function createMcpServer(): McpServer {
 		{
 			description: "Share a learning or insight with other arms",
 			inputSchema: {
-				title: z.string().describe("Title of the note"),
-				content: z.string().describe("Content (markdown supported)"),
+				title: z.string().describe("Name the subject and the specific lesson or observation in one readable line."),
+				content: z.string().describe("Explain the circumstances, evidence and when the finding is useful (markdown supported)."),
 				tags: z.array(z.string()).describe("Tags for categorization"),
 			},
 		},
@@ -245,7 +245,7 @@ export function createMcpServer(): McpServer {
 			inputSchema: {
 				name: z.string().describe("Short name for the tool"),
 				command: z.string().describe("The command to run"),
-				description: z.string().describe("What it does"),
+				description: z.string().describe("Explain what the tool does and the problem it helps someone solve."),
 				context: z.string().optional().describe("When to use it"),
 			},
 		},
@@ -817,7 +817,7 @@ export function createMcpServer(): McpServer {
 				reason: z
 					.string()
 					.describe(
-						"Brief explanation of why this update is needed (e.g., 'User clarified requirements via email')",
+						"Explain which requirement or behavior changed and why the document needed updating, for someone who has not seen the original feedback.",
 					),
 			},
 		},
@@ -965,7 +965,7 @@ export function createMcpServer(): McpServer {
 				change_type: z
 					.enum(["created", "modified", "deleted"])
 					.describe("Type of change"),
-				summary: z.string().describe("Brief summary of what changed"),
+				summary: z.string().describe("Explain what behavior or content changed in this file, for a reader who has not seen the diff."),
 				impact: z
 					.string()
 					.optional()
@@ -2702,7 +2702,7 @@ export function createMcpServer(): McpServer {
 				title: z
 					.string()
 					.optional()
-					.describe("Short label for this diff (e.g. the change summary)"),
+					.describe("One line naming the affected feature and what this diff changes, understandable without opening it."),
 				file_path: z
 					.string()
 					.optional()

@@ -53,6 +53,7 @@ export default defineConfig({
 						{ text: "Component Installation", link: "/guides/installation" },
 						{ text: "How planning works", link: "/guides/how-planning-works" },
 						{ text: "Task Workflow", link: "/guides/task-workflow" },
+						{ text: "How the Inbox works", link: "/guides/inbox" },
 						{ text: "Planning Gate", link: "/guides/planning-gate" },
 						{ text: "CLI", link: "/guides/cli" },
 						{ text: "Workspace CLI and TUI", link: "/guides/workspace-client" },

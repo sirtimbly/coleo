@@ -1,4 +1,5 @@
 import type { InboxProjectionItem } from "@/workbench/ProjectionInbox";
+import type { Bug, Task } from "@/lib";
 import {
 	BRAIN_CARD_CREATOR,
 	inferMessageCreator,
@@ -127,6 +128,8 @@ export function presentResourceEditor(input: {
 	kind: "task" | "bug";
 	title: string;
 	description: string;
+	status?: Task["status"] | Bug["status"];
+	priority?: Task["priority"] | Bug["priority"];
 	resourceVersion?: string;
 	creator?: CardCreator;
 	taskFields?: {
@@ -153,7 +156,17 @@ export function presentResourceEditor(input: {
 			title: input.title,
 			description: input.description,
 			showTaskFields: input.kind === "task",
-			priority: input.taskFields?.priority ?? "normal",
+			status: input.status ?? (input.kind === "task" ? "pending" : "open"),
+			statusChoices: (input.kind === "task"
+				? ["draft", "pending", "claimed", "in_progress", "completing", "completed", "failed", "blocked", "cancelled"]
+				: ["open", "investigating", "fixing", "verifying", "resolved", "closed"]
+			).map((value) => ({
+				title: value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase()),
+				value,
+			})),
+			priority: input.priority ?? input.taskFields?.priority ?? (input.kind === "task" ? "normal" : "medium"),
+			priorityChoices: ["critical", "high", input.kind === "task" ? "normal" : "medium", "low"]
+				.map((value) => ({ title: value[0]!.toUpperCase() + value.slice(1), value })),
 			dueDate: input.taskFields?.dueDate?.slice(0, 10) ?? "",
 			progress: input.taskFields?.progress ?? 0,
 			phase: input.taskFields?.phase ?? "",

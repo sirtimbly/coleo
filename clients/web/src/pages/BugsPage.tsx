@@ -694,6 +694,8 @@ export function BugsPage() {
 			kind: "bug",
 			title: selectedBug.title,
 			description: selectedBug.description,
+			status: selectedBug.status,
+			priority: selectedBug.priority,
 			resourceVersion: selectedBug.updatedAt,
 			creator: bugCardCreator(selectedBug),
 		})).then((route) => openWorkspaceRoute(route, "action"));

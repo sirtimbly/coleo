@@ -70,6 +70,9 @@ Repeated machine-actionable blockers back off from 15 minutes to 1 hour, 4 hours
 
 ## Human Replies
 
+To record a decision that resumes blocked work or respond to a request for
+approval in the web client, see [How the Inbox works](./inbox).
+
 Task discussion comments are both history and input to the workflow.
 
 - A human comment on a blocked task moves its next review time to now and clears the `waiting for human` flag.
