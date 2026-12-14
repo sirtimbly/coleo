@@ -1,23 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import {
-  Float,
-  Html,
-  OrbitControls,
-  QuadraticBezierLine,
-  Sparkles,
-  Text,
-} from '@react-three/drei';
+import { Html, OrbitControls, Sparkles, Text } from '@react-three/drei';
 import * as THREE from 'three';
 
+import { Water, BED } from './water';
+import { Octopus } from './octopus';
+import { Work, Currents } from './work';
+import { useWorkMotion } from './use-work-motion';
 import type {
   GardenScene,
   GardenSceneAnchor,
   GardenSceneArm,
-  GardenSceneBrain,
   GardenSceneBubble,
   GardenSceneBug,
-  GardenSceneLink,
   GardenSceneTask,
   GardenVec3,
 } from '@/lib/api';
@@ -32,9 +27,6 @@ interface GardenCanvasProps {
 }
 
 type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
-const FLOOR_Y = -9.8;
-const ANCHOR_SPOTLIGHT_SOURCE_Y = 46;
-
 interface LabelCandidate {
   key: string;
   kind: GardenSelection['kind'];
@@ -46,109 +38,27 @@ interface LabelCandidate {
   importance: number;
 }
 
-function hashNumber(input: string): number {
-  let hash = 0;
-  for (let index = 0; index < input.length; index += 1) {
-    hash = ((hash << 5) - hash + input.charCodeAt(index)) | 0;
-  }
-  return Math.abs(hash);
-}
-
-function hashFraction(input: string): number {
-  return (hashNumber(input) % 10000) / 10000;
-}
-
-function inferTimestampFromId(id: string): number | null {
-  const match = id.match(/(\d{10,})/);
-  if (!match) return null;
-  const value = Number.parseInt(match[1], 10);
-  if (!Number.isFinite(value)) return null;
-  return match[1].length === 10 ? value * 1000 : value;
-}
-
-function ageDepthFromId(id: string, newestY: number, oldestY: number, maxAgeDays: number, fallbackY: number): number {
-  const timestamp = inferTimestampFromId(id);
-  if (timestamp == null) return fallbackY;
-  const ageMs = Math.max(0, Date.now() - timestamp);
-  const ageDays = ageMs / (1000 * 60 * 60 * 24);
-  const normalized = THREE.MathUtils.clamp(ageDays / Math.max(maxAgeDays, 1), 0, 1);
-  return THREE.MathUtils.lerp(newestY, oldestY, normalized);
-}
-
-function reefPositionFromId(
-  id: string,
-  kind: 'bug' | 'discovery',
-  fallbackY: number,
-): GardenVec3 {
-  const radius = kind === 'bug' ? 76 : 90;
-  const jitter = kind === 'bug' ? 4.2 : 5.8;
-  const newestY = kind === 'bug' ? -1.6 : -0.8;
-  const oldestY = kind === 'bug' ? -6.4 : -5.8;
-  const angle = hashFraction(`${id}:angle`) * Math.PI * 2;
-  const ringRadius = radius + (hashFraction(`${id}:radius`) - 0.5) * jitter;
-  const tangentOffset = (hashFraction(`${id}:tangent`) - 0.5) * 2.4;
-
-  return {
-    x: Math.cos(angle) * ringRadius - Math.sin(angle) * tangentOffset,
-    y: ageDepthFromId(id, newestY, oldestY, 21, fallbackY),
-    z: Math.sin(angle) * ringRadius + Math.cos(angle) * tangentOffset,
-  };
-}
-
 function vectorFrom(position: GardenVec3): THREE.Vector3 {
   return new THREE.Vector3(position.x, position.y, position.z);
-}
-
-function positionArray(position: GardenVec3): [number, number, number] {
-  return [position.x, position.y, position.z];
 }
 
 function isSelected(selection: GardenSelection | null, kind: GardenSelection['kind'], id: string): boolean {
   return selection?.kind === kind && selection.id === id;
 }
 
-function taskColor(task: GardenSceneTask): string {
-  if (task.status === 'blocked') return '#f59e0b';
-  if (task.status === 'completed') return '#34d399';
-  if (task.priority === 'critical') return '#fb7185';
-  if (task.priority === 'high') return '#22d3ee';
-  return '#7dd3fc';
-}
-
-function bugColor(bug: GardenSceneBug): string {
-  if (bug.priority === 'critical') return '#ff5a7a';
-  if (bug.priority === 'high') return '#ff7a3c';
-  return '#ffb24a';
-}
-
-function bubbleColor(bubble: GardenSceneBubble): string {
-  if (bubble.kind === 'proposal') {
-    return bubble.status === 'open' ? '#e879f9' : '#c084fc';
-  }
-  if (bubble.kind === 'health') {
-    return bubble.status.includes('error') ? '#fb7185' : bubble.status.includes('optional') ? '#f59e0b' : '#34d399';
-  }
-  if (bubble.kind === 'discovery') {
-    if (bubble.severity === 'error') return '#34f5c5';
-    if (bubble.severity === 'warning') return '#5eead4';
-    return '#7dd3fc';
-  }
-  if (bubble.severity === 'error') return '#fb7185';
-  if (bubble.severity === 'warning') return '#fbbf24';
-  return '#67e8f9';
-}
-
 function SceneLabel({
   label,
   position,
-  distanceFactor,
+  offsetY,
   tone = 'default',
 }: {
   label: string;
-  position: [number, number, number];
-  distanceFactor: number;
+  position: GardenVec3;
+  offsetY: number;
   tone?: LabelCandidate['tone'];
 }) {
+  const group = useRef<THREE.Group>(null);
+  useFrame(() => group.current?.position.set(position.x, position.y + offsetY, position.z));
   const toneClasses: Record<LabelCandidate['tone'], string> = {
     default: 'text-cyan-50',
     accent: 'text-emerald-50',
@@ -156,28 +66,28 @@ function SceneLabel({
     danger: 'text-rose-50',
     muted: 'text-cyan-100/85',
   };
-  const effectiveDistanceFactor = distanceFactor * 1.28;
-
   return (
-    <Html center position={position} distanceFactor={effectiveDistanceFactor} transform={false} sprite>
-      <div
-        className={`rounded bg-slate-950/82 px-2.5 py-1 text-[12px] font-medium shadow-lg ${toneClasses[tone]}`}
-        style={{
-          maxWidth: '180px',
-          width: '180px',
-          display: '-webkit-box',
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: 'vertical',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          lineHeight: 1.25,
-          whiteSpace: 'normal',
-          overflowWrap: 'anywhere',
-        }}
-      >
-        {label}
-      </div>
-    </Html>
+    <group ref={group}>
+      <Html center style={{ pointerEvents: 'none' }} transform={false} sprite>
+        <div
+          className={`rounded bg-slate-950/82 px-2.5 py-1 text-[12px] font-medium shadow-lg ${toneClasses[tone]}`}
+          style={{
+            maxWidth: '180px',
+            width: 'max-content',
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            lineHeight: 1.25,
+            whiteSpace: 'normal',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {label}
+        </div>
+      </Html>
+    </group>
   );
 }
 
@@ -263,1008 +173,58 @@ function toneForArm(arm: GardenSceneArm): LabelCandidate['tone'] {
   return 'default';
 }
 
-function OceanFloor() {
-  const texture = useMemo(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-
-    const context = canvas.getContext('2d');
-    if (!context) {
-      return null;
-    }
-
-    const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
-    gradient.addColorStop(0, '#ead6a8');
-    gradient.addColorStop(0.55, '#dcbc82');
-    gradient.addColorStop(1, '#cda064');
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-
-    for (let row = 0; row < 18; row += 1) {
-      const y = (row / 18) * canvas.height;
-      context.strokeStyle = `rgba(255, 243, 211, ${0.08 + (row % 3) * 0.015})`;
-      context.lineWidth = 6 + (row % 4);
-      context.beginPath();
-      for (let x = 0; x <= canvas.width; x += 16) {
-        const wave = Math.sin(x * 0.018 + row * 0.55) * 7;
-        const dune = Math.cos(x * 0.005 + row) * 3;
-        const py = y + wave + dune;
-        if (x === 0) {
-          context.moveTo(x, py);
-        } else {
-          context.lineTo(x, py);
-        }
-      }
-      context.stroke();
-    }
-
-    for (let index = 0; index < 5000; index += 1) {
-      const x = Math.random() * canvas.width;
-      const y = Math.random() * canvas.height;
-      const alpha = 0.035 + Math.random() * 0.08;
-      const size = 0.7 + Math.random() * 1.8;
-      context.fillStyle = Math.random() > 0.5
-        ? `rgba(130, 92, 46, ${alpha})`
-        : `rgba(255, 247, 225, ${alpha})`;
-      context.beginPath();
-      context.arc(x, y, size, 0, Math.PI * 2);
-      context.fill();
-    }
-
-    for (let shell = 0; shell < 36; shell += 1) {
-      const x = Math.random() * canvas.width;
-      const y = Math.random() * canvas.height;
-      context.fillStyle = 'rgba(255, 249, 232, 0.24)';
-      context.beginPath();
-      context.ellipse(x, y, 6 + Math.random() * 10, 2 + Math.random() * 5, Math.random() * Math.PI, 0, Math.PI * 2);
-      context.fill();
-    }
-
-    const map = new THREE.CanvasTexture(canvas);
-    map.wrapS = THREE.RepeatWrapping;
-    map.wrapT = THREE.RepeatWrapping;
-    map.repeat.set(7, 7);
-    map.anisotropy = 8;
-    map.needsUpdate = true;
-    return map;
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      texture?.dispose();
-    };
-  }, [texture]);
-
-  if (!texture) {
-    return null;
-  }
-
-  return (
-    <group position={[0, FLOOR_Y, 0]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[88, 80]} />
-        <meshStandardMaterial
-          map={texture}
-          color="#ecd4a0"
-          roughness={0.96}
-          metalness={0}
-        />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.06, 0]}>
-        <ringGeometry args={[88, 104, 80]} />
-        <meshBasicMaterial color="#11324a" transparent opacity={0.22} />
-      </mesh>
-    </group>
-  );
+function anchorPosition(anchor: GardenSceneAnchor) {
+  return anchor.kind === 'workspace' || anchor.kind === 'domain'
+    ? { ...anchor.position, y: BED + 0.05 }
+    : anchor.position;
 }
 
-function AnchorSpotlightNode({
+function Anchor({
   anchor,
   selected,
-  showLabel,
+  onSelect,
 }: {
   anchor: GardenSceneAnchor;
   selected: boolean;
-  showLabel: boolean;
+  onSelect: () => void;
 }) {
-  const sourceY = ANCHOR_SPOTLIGHT_SOURCE_Y + (anchor.kind === 'workspace' ? 4 : 0);
-  const beamColor = anchor.kind === 'workspace' ? '#ffe0a8' : '#94ebff';
-  const glowColor = anchor.kind === 'workspace' ? '#fff0cb' : '#d4f7ff';
-  const beamHeight = sourceY - FLOOR_Y;
-  const beamRadius = anchor.kind === 'workspace' ? 6.6 : 5.4;
-  const textWidth = beamRadius * 1.45;
-  const textSize = anchor.kind === 'workspace' ? 1.35 : 1.12;
-
-  return (
-    <group>
+  const color = anchor.kind === 'workspace' ? '#fff1aa' : '#9fffee';
+  const { x, y, z } = anchorPosition(anchor);
+  if (anchor.kind !== 'workspace' && anchor.kind !== 'domain') {
+    return (
       <mesh
-        position={[anchor.position.x, FLOOR_Y + beamHeight / 2, anchor.position.z]}
-        raycast={() => null}
-      >
-        <coneGeometry args={[beamRadius, beamHeight, 28, 1, true]} />
-        <meshBasicMaterial color={beamColor} transparent opacity={selected ? 0.12 : 0.07} depthWrite={false} />
-      </mesh>
-
-      <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[anchor.position.x, FLOOR_Y + 0.04, anchor.position.z]}
-        raycast={() => null}
-      >
-        <circleGeometry args={[beamRadius * (selected ? 1.14 : 1), 48]} />
-        <meshBasicMaterial color={glowColor} transparent opacity={selected ? 0.22 : 0.13} depthWrite={false} />
-      </mesh>
-
-      <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[anchor.position.x, FLOOR_Y + 0.03, anchor.position.z]}
-        raycast={() => null}
-      >
-        <circleGeometry args={[beamRadius * 0.52, 40]} />
-        <meshBasicMaterial color={glowColor} transparent opacity={selected ? 0.12 : 0.07} depthWrite={false} />
-      </mesh>
-
-      {showLabel ? (
-        <Text
-          position={[anchor.position.x, FLOOR_Y + 0.08, anchor.position.z]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          anchorX="center"
-          anchorY="middle"
-          maxWidth={textWidth}
-          fontSize={textSize}
-          color="#0f172a"
-          fillOpacity={selected ? 0.58 : 0.42}
-          outlineWidth={0}
-          raycast={() => null}
-        >
-          {anchor.label}
-        </Text>
-      ) : null}
-    </group>
-  );
-}
-
-function scaleForDistance(cameraPosition: THREE.Vector3, target: GardenVec3, nearScale: number, farScale: number): number {
-  const distance = cameraPosition.distanceTo(vectorFrom(target));
-  const normalized = THREE.MathUtils.clamp((distance - 18) / 60, 0, 1);
-  return THREE.MathUtils.lerp(nearScale, farScale, normalized);
-}
-
-function brainIsFrowning(brain: GardenSceneBrain, arms: GardenSceneArm[]): boolean {
-  if (brain.status === 'stopped') return true;
-  if (arms.length === 0) return false;
-
-  return arms.every((arm) => {
-    const states = [arm.lifecycleState, arm.legacyStatus].filter((state): state is string => Boolean(state));
-    return states.some((state) => ['stuck', 'dead'].includes(state.toLowerCase()));
-  });
-}
-
-function BrainNode({
-  brain,
-  scene,
-  brightness,
-  selected,
-  showLabel,
-  onSelect,
-}: {
-  brain: GardenSceneBrain;
-  scene: GardenScene;
-  brightness: number;
-  selected: boolean;
-  showLabel: boolean;
-  onSelect: () => void;
-}) {
-  const coreRef = useRef<THREE.Mesh>(null);
-  const haloRef = useRef<THREE.Mesh>(null);
-  const faceRef = useRef<THREE.Group>(null);
-  const leftEyeRef = useRef<THREE.Group>(null);
-  const rightEyeRef = useRef<THREE.Group>(null);
-  const { camera } = useThree();
-  const isFrowning = brainIsFrowning(brain, scene.arms);
-  
-  // Eye tracking state
-  const lookTargetRef = useRef<THREE.Vector3>(new THREE.Vector3(10, 0, 10));
-  const lastTargetChangeRef = useRef(0);
-  const currentTargetIndexRef = useRef(0);
-  
-  // Get all possible look targets from the scene
-  const lookTargets = useMemo(() => {
-    const targets: GardenVec3[] = [];
-    for (const arm of scene.arms) targets.push(arm.position);
-    for (const task of scene.tasks) targets.push(task.position);
-    for (const bug of scene.bugs) targets.push(bug.position);
-    for (const bubble of scene.bubbles) targets.push(bubble.position);
-    for (const anchor of scene.anchors) targets.push(anchor.position);
-    // Add some random points in space too
-    for (let i = 0; i < 5; i++) {
-      targets.push({
-        x: (Math.random() - 0.5) * 40,
-        y: (Math.random() - 0.5) * 20,
-        z: (Math.random() - 0.5) * 40
-      });
-    }
-    return targets;
-  }, [scene]);
-
-  useFrame(({ clock }) => {
-    const time = clock.getElapsedTime();
-    const distanceScale = scaleForDistance(camera.position, brain.position, 1, 1.32);
-    
-    // Static scale - no pulsing
-    if (coreRef.current) {
-      coreRef.current.scale.setScalar((selected ? 1.08 : 1) * distanceScale);
-    }
-    if (haloRef.current) {
-      haloRef.current.scale.setScalar((selected ? 1.08 : 1) * distanceScale);
-    }
-    
-    // Change look target every 3-6 seconds
-    if (time - lastTargetChangeRef.current > 3 + Math.random() * 3) {
-      lastTargetChangeRef.current = time;
-      if (lookTargets.length > 0) {
-        currentTargetIndexRef.current = Math.floor(Math.random() * lookTargets.length);
-        const target = lookTargets[currentTargetIndexRef.current];
-        lookTargetRef.current.set(target.x, target.y, target.z);
-      }
-    }
-    
-    // Calculate direction to target
-    const brainPos = vectorFrom(brain.position);
-    const targetDir = lookTargetRef.current.clone().sub(brainPos).normalize();
-    
-    // Rotate the entire face assembly toward target
-    if (faceRef.current) {
-      const targetRotation = new THREE.Quaternion();
-      targetRotation.setFromUnitVectors(new THREE.Vector3(0, 0, 1), targetDir);
-      faceRef.current.quaternion.slerp(targetRotation, 0.03);
-    }
-    
-    // Eyes track target - pupils move within eyes
-    if (leftEyeRef.current && rightEyeRef.current) {
-      // Get world direction to target in local eye space
-      const leftEyePos = new THREE.Vector3();
-      leftEyeRef.current.getWorldPosition(leftEyePos);
-      const rightEyePos = new THREE.Vector3();
-      rightEyeRef.current.getWorldPosition(rightEyePos);
-      
-      // Calculate look direction for each eye
-      const leftLookDir = lookTargetRef.current.clone().sub(leftEyePos).normalize();
-      const rightLookDir = lookTargetRef.current.clone().sub(rightEyePos).normalize();
-      
-      // Transform to local eye space and limit movement
-      const maxPupilOffset = 0.1;
-      
-      // Left pupil tracking
-      const leftPupil = leftEyeRef.current.children[1] as THREE.Mesh;
-      if (leftPupil) {
-        const localTarget = leftLookDir.clone().applyQuaternion(leftEyeRef.current.quaternion.clone().invert());
-        const pupilX = THREE.MathUtils.clamp(localTarget.x * 0.2, -maxPupilOffset, maxPupilOffset);
-        const pupilY = THREE.MathUtils.clamp(localTarget.y * 0.2, -maxPupilOffset, maxPupilOffset);
-        leftPupil.position.x = THREE.MathUtils.lerp(leftPupil.position.x, pupilX, 0.08);
-        leftPupil.position.y = THREE.MathUtils.lerp(leftPupil.position.y, pupilY, 0.08);
-      }
-      
-      // Right pupil tracking
-      const rightPupil = rightEyeRef.current.children[1] as THREE.Mesh;
-      if (rightPupil) {
-        const localTarget = rightLookDir.clone().applyQuaternion(rightEyeRef.current.quaternion.clone().invert());
-        const pupilX = THREE.MathUtils.clamp(localTarget.x * 0.2, -maxPupilOffset, maxPupilOffset);
-        const pupilY = THREE.MathUtils.clamp(localTarget.y * 0.2, -maxPupilOffset, maxPupilOffset);
-        rightPupil.position.x = THREE.MathUtils.lerp(rightPupil.position.x, pupilX, 0.08);
-        rightPupil.position.y = THREE.MathUtils.lerp(rightPupil.position.y, pupilY, 0.08);
-      }
-    }
-  });
-
-  return (
-    <group position={positionArray(brain.position)} onClick={(event) => {
-      event.stopPropagation();
-      onSelect();
-    }}>
-      {/* Glow halo */}
-      <mesh ref={haloRef}>
-        <sphereGeometry args={[3.3, 32, 32]} />
-        <meshBasicMaterial color="#7a2b09" transparent opacity={selected ? 0.34 : 0.18} />
-      </mesh>
-      
-      {/* Bulbous head shape - wider at bottom like a cute character */}
-      <mesh ref={coreRef} scale={[1.15, 1, 1.15]}>
-        <sphereGeometry args={[2.1, 32, 32]} />
-        <meshStandardMaterial
-          color="#f3621b"
-          emissive="#f3621b"
-          emissiveIntensity={selected ? 1.4 : 0.95 * brightness}
-          roughness={0.22}
-          metalness={0.08}
-        />
-      </mesh>
-      
-      {/* Face assembly - rotates to look at targets, positioned on sphere surface */}
-      <group ref={faceRef} position={[0, 0, 0]}>
-        {/* Left eye - positioned protruding from sphere surface */}
-        <group ref={leftEyeRef} position={[-0.6, 0.3, 2.4]}>
-          {/* Eye white */}
-          <mesh>
-            <sphereGeometry args={[0.32, 16, 16]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.3} />
-          </mesh>
-          {/* Pupil - index 1, can move */}
-          <mesh position={[0, 0, 0.22]}>
-            <sphereGeometry args={[0.16, 12, 12]} />
-            <meshBasicMaterial color="#1a1a2e" />
-          </mesh>
-          {/* Highlight */}
-          <mesh position={[0.08, 0.1, 0.28]}>
-            <sphereGeometry args={[0.06, 8, 8]} />
-            <meshBasicMaterial color="#ffffff" />
-          </mesh>
-        </group>
-        
-        {/* Right eye - positioned protruding from sphere surface */}
-        <group ref={rightEyeRef} position={[0.6, 0.3, 2.4]}>
-          {/* Eye white */}
-          <mesh>
-            <sphereGeometry args={[0.32, 16, 16]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.3} />
-          </mesh>
-          {/* Pupil - index 1, can move */}
-          <mesh position={[0, 0, 0.22]}>
-            <sphereGeometry args={[0.16, 12, 12]} />
-            <meshBasicMaterial color="#1a1a2e" />
-          </mesh>
-          {/* Highlight */}
-          <mesh position={[0.08, 0.1, 0.28]}>
-            <sphereGeometry args={[0.06, 8, 8]} />
-            <meshBasicMaterial color="#ffffff" />
-          </mesh>
-        </group>
-        
-        {/* Infrastructure health bubbles do not affect the brain's expression. */}
-        <mesh position={[0, -0.4, 2.35]} rotation={[0.2, 0, isFrowning ? 0 : Math.PI]}>
-          <torusGeometry args={[0.4, 0.09, 8, 16, Math.PI]} />
-          <meshStandardMaterial color="#ff6b8a" emissive="#ff4d6d" emissiveIntensity={0.4} />
-        </mesh>
-        
-        {/* Rosy cheeks - protruding from sphere surface */}
-        <mesh position={[-1.0, -0.15, 2.1]}>
-          <sphereGeometry args={[0.2, 12, 12]} />
-          <meshBasicMaterial color="#ffb3c1" transparent opacity={0.5} />
-        </mesh>
-        <mesh position={[1.0, -0.15, 2.1]}>
-          <sphereGeometry args={[0.2, 12, 12]} />
-          <meshBasicMaterial color="#ffb3c1" transparent opacity={0.5} />
-        </mesh>
-      </group>
-      
-      {/* Decorative wireframe overlay */}
-      <mesh scale={[1.2, 1.05, 1.2]}>
-        <icosahedronGeometry args={[1.5, 1]} />
-        <meshStandardMaterial
-          color="#ffd7c2"
-          emissive="#f3621b"
-          emissiveIntensity={selected ? 1 : 0.55 * brightness}
-          transparent
-          opacity={0.5}
-          wireframe
-        />
-      </mesh>
-      {showLabel ? (
-        <SceneLabel label={brain.label} position={[0, 4.6, 0]} distanceFactor={14} tone="default" />
-      ) : null}
-    </group>
-  );
-}
-
-function TentacleLink({
-  start,
-  end,
-  color,
-  opacity,
-  selected,
-}: {
-  start: GardenVec3;
-  end: GardenVec3;
-  color: string;
-  opacity: number;
-  selected: boolean;
-}) {
-  const mid = useMemo<[number, number, number]>(() => {
-    const center = {
-      x: (start.x + end.x) * 0.5,
-      y: Math.max(start.y, end.y) + (selected ? 6 : 4),
-      z: (start.z + end.z) * 0.5,
-    };
-    return positionArray(center);
-  }, [end.x, end.y, end.z, selected, start.x, start.y, start.z]);
-
-  return (
-    <QuadraticBezierLine
-      start={positionArray(start)}
-      end={positionArray(end)}
-      mid={mid}
-      color={color}
-      lineWidth={selected ? 2.1 : 1.2}
-      transparent
-      opacity={selected ? Math.min(0.48, opacity + 0.18) : opacity}
-    />
-  );
-}
-
-// Pre-computed segment data for ArmTip - computed once, reused for all arms
-const ARM_SEGMENT_COUNT = 16;
-const ARM_JOINT_RADII = Array.from({ length: ARM_SEGMENT_COUNT + 1 }, (_, index) =>
-  // index 0 = root (large, near brain), index 15 = tip (small, free end)
-  THREE.MathUtils.lerp(0.68, 0.04, index / ARM_SEGMENT_COUNT),
-);
-const ARM_SEGMENT_DEFS = Array.from({ length: ARM_SEGMENT_COUNT }, (_, index) => {
-  const t = index / (ARM_SEGMENT_COUNT - 1); // 0 = root, 1 = tip
-  // Segments get shorter toward the tip
-  const lengthMultiplier = 1.2 - t * 0.4;
-  return {
-    key: `segment-${index}`,
-    length: THREE.MathUtils.lerp(1.0, 0.35, t) * lengthMultiplier,
-    // index 0 uses radii [0], [1]; index 15 uses radii [15], [16]
-    startRadius: ARM_JOINT_RADII[index],
-    endRadius: ARM_JOINT_RADII[index + 1],
-    // Most flex in middle sections, least at root and tip
-    flex: THREE.MathUtils.lerp(0.05, 0.15, Math.sin(t * Math.PI)),
-    suckerRadius: THREE.MathUtils.lerp(0.12, 0.05, t),
-  };
-});
-const ARM_BASE_COLOR = new THREE.Color('#e06020');
-const ARM_TIP_COLOR = new THREE.Color('#f07838');
-const ARM_SEGMENT_COLORS = ARM_SEGMENT_DEFS.map((_, index) => {
-  const t = index / (ARM_SEGMENT_DEFS.length - 1); // 0 = root (base color), 1 = tip (tip color)
-  return ARM_BASE_COLOR.clone().lerp(ARM_TIP_COLOR, t);
-});
-const ARM_MAX_JOINT_ANGLE = Math.PI / 4;
-const ARM_X_AXIS = new THREE.Vector3(1, 0, 0);
-
-const ArmTip = React.memo(function ArmTip({
-  arm,
-  scene,
-  selection,
-  settings,
-  showLabel,
-  onSelect,
-}: {
-  arm: GardenSceneArm;
-  scene: GardenScene;
-  selection: GardenSelection | null;
-  settings: GardenDisplaySettings;
-  showLabel: boolean;
-  onSelect: () => void;
-}) {
-  const groupRef = useRef<THREE.Group>(null);
-  const segmentRefs = useRef<Array<THREE.Group | null>>([]);
-  const selected = isSelected(selection, 'arm', arm.id);
-  const { camera } = useThree();
-  const segmentScale = selected ? 1.08 : 1;
-  
-  // Find target entity position (task, bug, or anchor the arm is working on)
-  const targetPosition = useMemo(() => {
-    if (arm.currentTaskId) {
-      const task = scene.tasks.find(t => t.id === arm.currentTaskId);
-      if (task) return task.position;
-    }
-    if (arm.currentBugId) {
-      const bug = scene.bugs.find(b => b.id === arm.currentBugId);
-      if (bug) return bug.position;
-    }
-    if (arm.targetAnchorId) {
-      const anchor = scene.anchors.find(a => a.id === arm.targetAnchorId);
-      if (anchor) return anchor.position;
-    }
-    // Default to arm's own position if no target
-    return arm.position;
-  }, [arm, scene]);
-  
-  // Calculate root position: offset from brain toward arm position, but constrained near brain
-  const rootPosition = useMemo(() => {
-    const brainPos = vectorFrom(scene.brain.position);
-    const armPos = vectorFrom(arm.position);
-    const direction = armPos.clone().sub(brainPos).normalize();
-    // Root is 2-4 units from brain in the direction of the arm
-    const rootOffset = direction.multiplyScalar(2.5);
-    return {
-      x: brainPos.x + rootOffset.x,
-      y: brainPos.y + rootOffset.y,
-      z: brainPos.z + rootOffset.z,
-    };
-  }, [scene.brain.position, arm.position]);
-
-  useFrame(({ clock }) => {
-    if (!groupRef.current) return;
-    const time = clock.getElapsedTime();
-    
-    // Root stays near brain with very slight drift
-    const drift = settings.motion * 0.08;
-    groupRef.current.position.set(
-      rootPosition.x + Math.sin(time * 0.2) * drift,
-      rootPosition.y + Math.cos(time * 0.15) * drift,
-      rootPosition.z + Math.sin(time * 0.25) * drift,
-    );
-
-    // Orient root toward target entity
-    const targetVec = vectorFrom(targetPosition);
-    const rootVec = vectorFrom(rootPosition);
-    const direction = targetVec.clone().sub(rootVec).normalize();
-    
-    // Add orbital motion to the tip direction
-    const orbitSpeed = 0.15;
-    const orbitRadius = 0.15;
-    const orbitX = Math.sin(time * orbitSpeed) * orbitRadius;
-    const orbitY = Math.cos(time * orbitSpeed * 0.7) * orbitRadius;
-    const orbitZ = Math.sin(time * orbitSpeed * 0.5) * orbitRadius;
-    
-    direction.x += orbitX;
-    direction.y += orbitY;
-    direction.z += orbitZ;
-    direction.normalize();
-    
-    const targetQuat = new THREE.Quaternion().setFromUnitVectors(ARM_X_AXIS, direction);
-    groupRef.current.quaternion.slerp(targetQuat, 0.12);
-
-    const distanceScale = scaleForDistance(camera.position, rootPosition, 1, 1.3);
-    groupRef.current.scale.setScalar(distanceScale);
-
-    // Animate segments: root fixed, middle undulates, tip follows orbital motion
-    for (let index = 0; index < ARM_SEGMENT_COUNT; index += 1) {
-      const segment = ARM_SEGMENT_DEFS[index];
-      const joint = segmentRefs.current[index];
-      if (!joint) continue;
-
-      // Progress from root (0) to tip (1)
-      const t = index / (ARM_SEGMENT_COUNT - 1);
-      
-      // Root segments (0-2) stay relatively fixed
-      // Middle segments (3-10) undulate with sine waves
-      // Tip segments (11-15) follow the orbital motion
-      
-      let flex = 0;
-      let yaw = 0;
-      let pitch = 0;
-      
-      if (t < 0.2) {
-        // Root: very minimal movement
-        flex = segment.flex * settings.motion * 0.2;
-        yaw = Math.sin(time * 0.3 + index * 0.5) * flex * 0.5;
-        pitch = Math.cos(time * 0.25 + index * 0.4) * flex * 0.5;
-      } else if (t < 0.7) {
-        // Middle: undulating sine waves
-        const wavePhase = (t - 0.2) * 8; // phase shifts through middle section
-        flex = segment.flex * settings.motion * (selected ? 1.4 : 1.0);
-        
-        const primaryWave = Math.sin(time * 0.5 + wavePhase);
-        const secondaryWave = Math.cos(time * 0.35 + wavePhase * 0.8);
-        
-        yaw = primaryWave * flex;
-        pitch = secondaryWave * flex * 0.8;
-      } else {
-        // Tip: follows orbital direction with reduced flex
-        flex = segment.flex * settings.motion * 0.6;
-        const tipPhase = (t - 0.7) * 5;
-        yaw = Math.sin(time * 0.4 + tipPhase) * flex;
-        pitch = Math.cos(time * 0.3 + tipPhase) * flex;
-      }
-
-      joint.rotation.z = THREE.MathUtils.clamp(yaw, -ARM_MAX_JOINT_ANGLE, ARM_MAX_JOINT_ANGLE);
-      joint.rotation.y = THREE.MathUtils.clamp(pitch, -ARM_MAX_JOINT_ANGLE, ARM_MAX_JOINT_ANGLE);
-    }
-  });
-
-  return (
-    <group
-      ref={groupRef}
-      position={positionArray(rootPosition)}
-      onClick={(event) => {
-        event.stopPropagation();
-        onSelect();
-      }}
-    >
-      {/* Recursive segment chain - segments nest inside each other so rotation propagates */}
-      {/* Index 0 is root (near brain), segments extend toward +X direction */}
-      {(() => {
-        const renderSegmentChain = (index: number): React.ReactNode => {
-          if (index >= ARM_SEGMENT_COUNT) return null;
-          
-          const segment = ARM_SEGMENT_DEFS[index];
-          const segmentColor = ARM_SEGMENT_COLORS[index];
-          const jointRadius = segment.endRadius * segmentScale;
-          // Opacity: fade along the length - full at tip, fading to 0 at root
-          // Linear fade from segment 0 (root, opacity 0) to segment 15 (tip, opacity 1)
-          const t = index / (ARM_SEGMENT_COUNT - 1);
-          // Ease the fade for smoother appearance - slower fade at tip, faster at root
-          const opacity = Math.pow(t, 0.7);
-          const isLast = index === ARM_SEGMENT_COUNT - 1;
-          
-          // Next segment is rendered as a child, so it follows this segment's rotation
-          const nextSegment = renderSegmentChain(index + 1);
-          
-          return (
-            <group
-              key={segment.key}
-              ref={(node) => {
-                segmentRefs.current[index] = node;
-              }}
-            >
-              {/* Cylinder body - extends from origin toward +X */}
-              <mesh position={[(segment.length * segmentScale) / 2, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-                <cylinderGeometry
-                  args={[
-                    segment.startRadius * segmentScale,
-                    segment.endRadius * segmentScale,
-                    segment.length * segmentScale,
-                    12,
-                  ]}
-                />
-                <meshStandardMaterial
-                  color={segmentColor}
-                  emissive={segmentColor}
-                  emissiveIntensity={selected ? 1.04 : 0.68 * settings.brightness}
-                  roughness={0.34}
-                  metalness={0.08}
-                  transparent={opacity < 0.999}
-                  opacity={opacity}
-                />
-              </mesh>
-
-              {/* Joint sphere at the end (+X direction) */}
-              <mesh position={[segment.length * segmentScale, 0, 0]}>
-                <sphereGeometry args={[jointRadius * 0.96, 8, 8]} />
-                <meshStandardMaterial
-                  color={segmentColor}
-                  emissive={segmentColor}
-                  emissiveIntensity={selected ? 0.9 : 0.52 * settings.brightness}
-                  roughness={0.38}
-                  metalness={0.05}
-                  transparent={opacity < 0.999}
-                  opacity={opacity}
-                />
-              </mesh>
-
-              {/* Sucker on the underside */}
-              {!isLast && index > 1 && index < ARM_SEGMENT_COUNT - 2 ? (
-                <mesh position={[segment.length * segmentScale * 0.5, -segment.endRadius * segmentScale * 0.8, 0]}>
-                  <sphereGeometry args={[segment.suckerRadius * segmentScale, 6, 6]} />
-                  <meshStandardMaterial
-                    color="#f5e9cf"
-                    emissive="#f5e9cf"
-                    emissiveIntensity={selected ? 0.34 : 0.18 * settings.brightness}
-                    roughness={0.6}
-                    metalness={0.02}
-                    transparent={opacity < 0.999}
-                    opacity={opacity}
-                  />
-                </mesh>
-              ) : null}
-
-              {/* Next segment is a child, positioned at the end of this segment */}
-              {nextSegment && (
-                <group position={[segment.length * segmentScale, 0, 0]}>
-                  {nextSegment}
-                </group>
-              )}
-            </group>
-          );
-        };
-        
-        return renderSegmentChain(0);
-      })()}
-
-      {/* Tip glow */}
-      <mesh position={[ARM_SEGMENT_DEFS.reduce((sum, s) => sum + s.length, 0) * segmentScale + 0.1, 0, 0]}>
-        <sphereGeometry args={[0.08 * segmentScale, 8, 8]} />
-        <meshStandardMaterial
-          color="#f8fafc"
-          emissive={ARM_TIP_COLOR}
-          emissiveIntensity={selected ? 1.2 : 0.75 * settings.brightness}
-          roughness={0.16}
-          metalness={0.05}
-        />
-      </mesh>
-
-      {showLabel ? (
-        <SceneLabel label={arm.label} position={[2, 1.5, 0]} distanceFactor={12} tone={toneForArm(arm)} />
-      ) : null}
-    </group>
-  );
-});
-
-function TaskNode({
-  task,
-  selected,
-  settings,
-  showLabel,
-  onSelect,
-}: {
-  task: GardenSceneTask;
-  selected: boolean;
-  settings: GardenDisplaySettings;
-  showLabel: boolean;
-  onSelect: () => void;
-}) {
-  const ref = useRef<THREE.Mesh>(null);
-  const color = taskColor(task);
-  const { camera } = useThree();
-
-  useFrame(({ clock }) => {
-    if (!ref.current) return;
-    ref.current.rotation.y += 0.003 * settings.motion;
-    const pulseScale =
-      (selected ? 1.2 : 1) + Math.sin(clock.getElapsedTime() * 1.5 + task.position.x * 0.2) * 0.04 * settings.motion;
-    const distanceScale = scaleForDistance(camera.position, task.position, 1.08, 1.58);
-    ref.current.scale.setScalar(pulseScale * distanceScale);
-  });
-
-  return (
-    <group position={positionArray(task.position)} onClick={(event) => {
-      event.stopPropagation();
-      onSelect();
-    }}>
-      <mesh ref={ref}>
-        <icosahedronGeometry args={[selected ? 1.8 : 1.45, 0]} />
-        <meshStandardMaterial
-          color={color}
-          emissive={color}
-          emissiveIntensity={selected ? 1.05 : 0.52 * settings.brightness}
-          roughness={0.4}
-          metalness={0.08}
-        />
-      </mesh>
-      {showLabel ? (
-        <SceneLabel label={task.label} position={[0, 2.5, 0]} distanceFactor={16} tone={toneForTask(task)} />
-      ) : null}
-    </group>
-  );
-}
-
-function BugNode({
-  bug,
-  selected,
-  settings,
-  showLabel,
-  onSelect,
-}: {
-  bug: GardenSceneBug;
-  selected: boolean;
-  settings: GardenDisplaySettings;
-  showLabel: boolean;
-  onSelect: () => void;
-}) {
-  const ref = useRef<THREE.Mesh>(null);
-  const color = bugColor(bug);
-  const { camera } = useThree();
-
-  useFrame(({ clock }) => {
-    if (!ref.current) return;
-    ref.current.rotation.x += 0.004 * settings.motion;
-    ref.current.rotation.y += 0.01 * settings.motion;
-    ref.current.position.y = Math.sin(clock.getElapsedTime() * 2.1 + bug.position.z * 0.1) * 0.18 * settings.motion;
-    ref.current.scale.setScalar(scaleForDistance(camera.position, bug.position, 1.12, 1.66));
-  });
-
-  return (
-    <group position={positionArray(bug.position)} onClick={(event) => {
-      event.stopPropagation();
-      onSelect();
-    }}>
-      <mesh ref={ref}>
-        <octahedronGeometry args={[selected ? 1.55 : 1.25, 0]} />
-        <meshStandardMaterial
-          color={color}
-          emissive={color}
-          emissiveIntensity={selected ? 1.25 : 0.72 * settings.brightness}
-          roughness={0.25}
-          metalness={0.14}
-        />
-      </mesh>
-      {showLabel ? (
-        <SceneLabel label={bug.label} position={[0, 2.3, 0]} distanceFactor={16} tone={toneForBug(bug)} />
-      ) : null}
-    </group>
-  );
-}
-
-function BubbleNode({
-  bubble,
-  selected,
-  settings,
-  showLabel,
-  onSelect,
-}: {
-  bubble: GardenSceneBubble;
-  selected: boolean;
-  settings: GardenDisplaySettings;
-  showLabel: boolean;
-  onSelect: () => void;
-}) {
-  const color = bubbleColor(bubble);
-  const scale = bubble.kind === 'health' ? 0.95 : bubble.kind === 'proposal' ? 1.15 : 0.85;
-  const groupRef = useRef<THREE.Group>(null);
-  const { camera } = useThree();
-
-  useFrame(() => {
-    if (!groupRef.current) return;
-    groupRef.current.scale.setScalar(scaleForDistance(camera.position, bubble.position, 0.98, 1.55));
-  });
-
-  return (
-    <Float
-      speed={1 + settings.motion * 0.65}
-      floatIntensity={0.35 * settings.motion}
-      rotationIntensity={0.12 * settings.motion}
-      position={positionArray(bubble.position)}
-    >
-      <group
-        ref={groupRef}
-        onClick={(event) => {
-          event.stopPropagation();
+        position={[x, y, z]}
+        onClick={(e) => {
+          e.stopPropagation();
           onSelect();
         }}
       >
-        <mesh scale={scale * settings.bubbleScale * (selected ? 1.28 : 1)}>
-          <sphereGeometry args={[1, 20, 20]} />
-          <meshStandardMaterial
-            color={color}
-            emissive={color}
-            emissiveIntensity={selected ? 1.05 : 0.6 * settings.brightness}
-            transparent
-            opacity={bubble.kind === 'health' ? 0.72 : 0.82}
-            roughness={0.12}
-            metalness={0.04}
-          />
-        </mesh>
-        <mesh scale={scale * settings.bubbleScale * 1.35}>
-          <sphereGeometry args={[1, 16, 16]} />
-          <meshBasicMaterial color={color} transparent opacity={selected ? 0.18 : 0.08} />
-        </mesh>
-        {showLabel ? (
-          <SceneLabel label={bubble.label} position={[0, 2, 0]} distanceFactor={18} tone={toneForBubble(bubble)} />
-        ) : null}
-      </group>
-    </Float>
-  );
-}
-
-function AnchorNodeRegular({
-  anchor,
-  selected,
-  showLabel,
-  onSelect,
-}: {
-  anchor: GardenSceneAnchor;
-  selected: boolean;
-  showLabel: boolean;
-  onSelect: () => void;
-}) {
-  const groupRef = useRef<THREE.Group>(null);
-  const { camera } = useThree();
-
-  useFrame(() => {
-    if (!groupRef.current) return;
-    groupRef.current.scale.setScalar(scaleForDistance(camera.position, anchor.position, 1, 1.4));
-  });
-
+        <octahedronGeometry args={[1.12]} />
+        <meshPhongMaterial color={color} transparent opacity={selected ? 0.85 : 0.46} />
+      </mesh>
+    );
+  }
   return (
     <group
-      ref={groupRef}
-      position={positionArray(anchor.position)}
-      onClick={(event) => {
-        event.stopPropagation();
+      position={[x, y, z]}
+      rotation={[-Math.PI / 2, 0, 0]}
+      onClick={(e) => {
+        e.stopPropagation();
         onSelect();
       }}
     >
       <mesh>
-        <sphereGeometry args={[selected ? 1.3 : 1.1, 16, 16]} />
-        <meshBasicMaterial color="#0f766e" transparent opacity={selected ? 0.42 : 0.18} />
+        <circleGeometry args={[5, 48]} />
+        <meshBasicMaterial transparent opacity={selected ? 0.6 : 0.19} color={color} depthWrite={false} />
       </mesh>
-      {showLabel ? (
-        <SceneLabel label={anchor.label} position={[0, 1.8, 0]} distanceFactor={22} tone="muted" />
-      ) : null}
+      <mesh>
+        <ringGeometry args={[4.88, 5, 48]} />
+        <meshBasicMaterial transparent opacity={0.7} color={color} />
+      </mesh>
+      <Text position={[0, 0, 0.04]} maxWidth={8} fontSize={1.27} color="#0b3644" anchorX="center" anchorY="middle">
+        {anchor.label}
+      </Text>
     </group>
-  );
-}
-
-function AnchorNode({
-  anchor,
-  selected,
-  showLabel,
-  onSelect,
-}: {
-  anchor: GardenSceneAnchor;
-  selected: boolean;
-  showLabel: boolean;
-  onSelect: () => void;
-}) {
-  if (anchor.kind === 'workspace' || anchor.kind === 'domain') {
-    return (
-      <AnchorSpotlightNode
-        anchor={anchor}
-        selected={selected}
-        showLabel
-      />
-    );
-  }
-
-  return (
-    <AnchorNodeRegular
-      anchor={anchor}
-      selected={selected}
-      showLabel={showLabel}
-      onSelect={onSelect}
-    />
-  );
-}
-
-function AmbientLinks({
-  links,
-  positions,
-  selection,
-  settings,
-}: {
-  links: GardenSceneLink[];
-  positions: Map<string, GardenVec3>;
-  selection: GardenSelection | null;
-  settings: GardenDisplaySettings;
-}) {
-  return (
-    <>
-      {links.map((link) => {
-        const start = positions.get(link.sourceId);
-        const end = positions.get(link.targetId);
-        if (!start || !end) return null;
-
-        const highlighted =
-          selection?.id === link.sourceId ||
-          selection?.id === link.targetId;
-
-        if (link.kind === 'brain_arm') {
-          return (
-            <TentacleLink
-              key={link.id}
-              start={start}
-              end={end}
-              color="#67e8f9"
-              opacity={highlighted ? 0.28 : link.opacity}
-              selected={highlighted}
-            />
-          );
-        }
-
-        const visible = link.kind === 'claim' ? settings.showClaims : settings.showLinks;
-        if (!visible) return null;
-
-        const controlLift = link.kind === 'task_assignment' ? 2.5 : link.kind === 'consensus' ? 3.5 : 1.2;
-        const mid: [number, number, number] = [
-          (start.x + end.x) * 0.5,
-          Math.max(start.y, end.y) + controlLift,
-          (start.z + end.z) * 0.5,
-        ];
-
-        const color = link.kind === 'claim'
-          ? '#38bdf8'
-          : link.kind === 'task_assignment'
-            ? '#a3e635'
-            : '#f0abfc';
-
-        return (
-          <QuadraticBezierLine
-            key={link.id}
-            start={positionArray(start)}
-            end={positionArray(end)}
-            mid={mid}
-            color={color}
-            lineWidth={highlighted ? Math.min(link.weight + 0.8, 2.8) : link.weight}
-            transparent
-            opacity={highlighted ? Math.min(link.opacity + 0.16, 0.4) : link.opacity}
-            dashed={link.kind === 'consensus'}
-            dashScale={link.kind === 'consensus' ? 18 : undefined}
-          />
-        );
-      })}
-    </>
   );
 }
 
@@ -1306,8 +266,7 @@ function KeyboardNavigator({ controlsRef }: { controlsRef: RefObject<OrbitContro
     if (!controls) return;
 
     const forwardAmount =
-      (keysRef.current.w || keysRef.current.arrowup ? 1 : 0) -
-      (keysRef.current.s || keysRef.current.arrowdown ? 1 : 0);
+      (keysRef.current.w || keysRef.current.arrowup ? 1 : 0) - (keysRef.current.s || keysRef.current.arrowdown ? 1 : 0);
     const rightAmount =
       (keysRef.current.d || keysRef.current.arrowright ? 1 : 0) -
       (keysRef.current.a || keysRef.current.arrowleft ? 1 : 0);
@@ -1344,7 +303,10 @@ function FollowSelection({
   const desiredTargetRef = useRef<THREE.Vector3 | null>(null);
 
   useEffect(() => {
-    if (!enabled || !targetPosition || !controlsRef.current) return;
+    if (!enabled || !targetPosition || !controlsRef.current) {
+      desiredTargetRef.current = null;
+      return;
+    }
     desiredTargetRef.current = vectorFrom(targetPosition);
   }, [controlsRef, enabled, targetPosition]);
 
@@ -1352,6 +314,7 @@ function FollowSelection({
     const controls = controlsRef.current;
     const desiredTarget = desiredTargetRef.current;
     if (!controls || !desiredTarget) return;
+    if (targetPosition) desiredTarget.copy(targetPosition);
 
     controls.target.lerp(desiredTarget, 0.08);
 
@@ -1368,55 +331,23 @@ function FollowSelection({
   return null;
 }
 
-function SceneContent({
-  scene,
-  settings,
-  selection,
-  onSelect,
-}: GardenCanvasProps) {
+function SceneContent({ scene: snapshot, settings, selection, onSelect }: GardenCanvasProps) {
   const controlsRef = useRef<OrbitControlsHandle | null>(null);
   const { camera, size } = useThree();
   const [visibleLabelKeys, setVisibleLabelKeys] = useState<string[]>([]);
   const labelUpdateRef = useRef(0);
   const visibleLabelSignatureRef = useRef('');
 
-  const visibleTasks = useMemo(() => {
-    if (settings.showTasks) {
-      return scene.tasks.filter((task) => settings.showCompleted || task.status !== 'completed');
-    }
-    return [];
-  }, [scene.tasks, settings.showCompleted, settings.showTasks]);
-
-  const visibleBugs = useMemo(() => (settings.showBugs ? scene.bugs : []), [scene.bugs, settings.showBugs]);
-  const visibleBubbles = useMemo(
-    () =>
-      scene.bubbles.filter((bubble) => {
-        if (bubble.kind === 'proposal') return settings.showProposals;
-        if (bubble.kind === 'discovery') return settings.showDiscoveries;
-        if (bubble.kind === 'health') return settings.showHealth;
-        return true;
-      }),
-    [scene.bubbles, settings.showDiscoveries, settings.showHealth, settings.showProposals],
-  );
-  const normalizedBugs = useMemo(
-    () => visibleBugs.map((bug) => ({ ...bug, position: reefPositionFromId(bug.id, 'bug', bug.position.y) })),
-    [visibleBugs],
-  );
-  const normalizedBubbles = useMemo(
-    () =>
-      visibleBubbles.map((bubble) =>
-        bubble.kind === 'discovery'
-          ? { ...bubble, position: reefPositionFromId(bubble.id, 'discovery', bubble.position.y) }
-          : bubble,
-      ),
-    [visibleBubbles],
-  );
+  const animated = useWorkMotion(snapshot.arms, snapshot.tasks, snapshot.bugs, settings.motion, snapshot.brain.position, BED);
+  const scene = useMemo(() => ({ ...snapshot, arms: animated.arms }), [snapshot, animated.arms]);
+  const { tasks: visibleTasks, bugs: visibleBugs } = animated;
+  const visibleBubbles = scene.bubbles;
 
   const positions = useMemo(() => {
     const map = new Map<string, GardenVec3>();
     map.set(scene.brain.id, scene.brain.position);
     for (const anchor of scene.anchors) {
-      map.set(anchor.id, anchor.position);
+      map.set(anchor.id, anchorPosition(anchor));
     }
     for (const arm of scene.arms) {
       map.set(arm.id, arm.position);
@@ -1424,26 +355,46 @@ function SceneContent({
     for (const task of visibleTasks) {
       map.set(task.id, task.position);
     }
-    for (const bug of normalizedBugs) {
+    for (const bug of visibleBugs) {
       map.set(bug.id, bug.position);
     }
-    for (const bubble of normalizedBubbles) {
+    for (const bubble of visibleBubbles) {
       map.set(bubble.id, bubble.position);
     }
     return map;
-  }, [normalizedBubbles, normalizedBugs, scene, visibleTasks]);
+  }, [visibleBubbles, visibleBugs, scene, visibleTasks]);
 
   const selectedPosition = selection ? positions.get(selection.id) || null : null;
+  const links = useMemo(
+    () => [
+      ...scene.links,
+      ...scene.arms.flatMap((arm) =>
+        arm.currentBugId
+          ? [
+              {
+                id: `arm-bug:${arm.id}:${arm.currentBugId}`,
+                sourceId: arm.id,
+                targetId: arm.currentBugId,
+                kind: 'task_assignment' as const,
+                opacity: 0.42,
+                weight: 1.4,
+              },
+            ]
+          : [],
+      ),
+    ],
+    [scene.links, scene.arms],
+  );
 
   const labelCandidates = useMemo<LabelCandidate[]>(() => {
     const candidates: LabelCandidate[] = [
       {
-        key: 'brain:brain',
+        key: `brain:${scene.brain.id}`,
         kind: 'brain',
         id: scene.brain.id,
         label: scene.brain.label,
         position: scene.brain.position,
-        offsetY: 3.8,
+        offsetY: 5.4,
         tone: 'default',
         importance: selection?.kind === 'brain' ? 1000 : 88,
       },
@@ -1465,11 +416,12 @@ function SceneContent({
 
     visibleTasks.forEach((task) => {
       const selected = isSelected(selection, 'task', task.id);
+      if (task.status === 'completed' && !selected) return;
       candidates.push({
         key: `task:${task.id}`,
         kind: 'task',
         id: task.id,
-        label: task.label,
+        label: `${task.status.replaceAll('_', ' ')} · ${task.label}`,
         position: task.position,
         offsetY: 2.5,
         tone: toneForTask(task),
@@ -1477,13 +429,13 @@ function SceneContent({
       });
     });
 
-    normalizedBugs.forEach((bug) => {
+    visibleBugs.forEach((bug) => {
       const selected = isSelected(selection, 'bug', bug.id);
       candidates.push({
         key: `bug:${bug.id}`,
         kind: 'bug',
         id: bug.id,
-        label: bug.label,
+        label: `${bug.status} · ${bug.label}`,
         position: bug.position,
         offsetY: 2.3,
         tone: toneForBug(bug),
@@ -1491,8 +443,7 @@ function SceneContent({
       });
     });
 
-    normalizedBubbles.forEach((bubble) => {
-      if (bubble.kind === 'health') return;
+    visibleBubbles.forEach((bubble) => {
       const selected = isSelected(selection, 'bubble', bubble.id);
       candidates.push({
         key: `bubble:${bubble.id}`,
@@ -1513,7 +464,7 @@ function SceneContent({
         kind: 'anchor',
         id: anchor.id,
         label: anchor.label,
-        position: anchor.position,
+        position: anchorPosition(anchor),
         offsetY: 1.8,
         tone: 'muted',
         importance: (selected ? 250 : 6) + Math.min(anchor.itemCount, 8),
@@ -1521,7 +472,7 @@ function SceneContent({
     });
 
     return candidates;
-  }, [normalizedBubbles, normalizedBugs, scene, selection, visibleTasks]);
+  }, [visibleBubbles, visibleBugs, scene, selection, visibleTasks]);
 
   const applyVisibleLabels = useCallback((nextKeys: string[]) => {
     const nextSignature = nextKeys.join('|');
@@ -1609,8 +560,18 @@ function SceneContent({
 
       const cellKey = `${Math.floor(candidate.screenX / cellWidth)}:${Math.floor(candidate.screenY / cellHeight)}`;
       const volumeKey = `${Math.floor(candidate.position.x / 18)}:${Math.floor(candidate.position.y / 12)}:${Math.floor(candidate.position.z / 18)}`;
-      const cellLimit = candidate.kind === 'brain' ? 1 : candidate.kind === 'arm' || candidate.kind === 'bug' || candidate.kind === 'task' ? 2 : 1;
-      const volumeLimit = candidate.kind === 'brain' ? 1 : candidate.kind === 'arm' || candidate.kind === 'task' || candidate.kind === 'bug' ? 2 : 1;
+      const cellLimit =
+        candidate.kind === 'brain'
+          ? 1
+          : candidate.kind === 'arm' || candidate.kind === 'bug' || candidate.kind === 'task'
+            ? 2
+            : 1;
+      const volumeLimit =
+        candidate.kind === 'brain'
+          ? 1
+          : candidate.kind === 'arm' || candidate.kind === 'task' || candidate.kind === 'bug'
+            ? 2
+            : 1;
 
       if ((cellCounts.get(cellKey) || 0) >= cellLimit) {
         continue;
@@ -1638,98 +599,33 @@ function SceneContent({
     applyVisibleLabels(nextKeys);
   });
 
-  const visibleLabelSet = useMemo(() => new Set(visibleLabelKeys), [visibleLabelKeys]);
-
   return (
     <>
-      <color attach="background" args={['#0a2030']} />
-      <fog attach="fog" args={['#0a2030', 88, 210]} />
-
-      <ambientLight intensity={0.72 * settings.brightness} color="#a9ddff" />
-      <hemisphereLight args={['#bcecff', '#d8b980', 0.72 * settings.brightness]} />
-      <pointLight position={[0, 18, 0]} intensity={56 * settings.brightness} distance={110} color="#7dd3fc" />
-      <pointLight position={[24, 14, -20]} intensity={24 * settings.brightness} distance={125} color="#f0f9ff" />
-      <pointLight position={[-28, 10, 22]} intensity={16 * settings.brightness} distance={130} color="#86efac" />
-
-      <Sparkles
-        count={65}
-        size={2.2}
-        speed={0.25 * settings.motion}
-        scale={[90, 55, 90]}
-        color="#7dd3fc"
-      />
-
-      <OceanFloor />
-
-      <BrainNode
-        brain={scene.brain}
-        scene={scene}
-        brightness={settings.brightness}
-        selected={isSelected(selection, 'brain', scene.brain.id)}
-        showLabel={visibleLabelSet.has('brain:brain')}
-        onSelect={() => onSelect({ kind: 'brain', id: scene.brain.id })}
-      />
-
-      <AmbientLinks links={scene.links} positions={positions} selection={selection} settings={settings} />
-
+      <Water motion={settings.motion} brightness={settings.brightness} />
+      <Sparkles count={330} size={2.4} speed={0.1 * settings.motion} scale={[95, 36, 95]} color="#abfaff" />
+      <Octopus scene={scene} motion={settings.motion} selection={selection} onSelect={onSelect} />
+      <Currents links={links} positions={positions} selection={selection} settings={settings} />
       {scene.anchors.map((anchor) => (
-        <AnchorNode
+        <Anchor
           key={anchor.id}
           anchor={anchor}
-          selected={isSelected(selection, 'anchor', anchor.id)}
-          showLabel={visibleLabelSet.has(`anchor:${anchor.id}`)}
+          selected={selection?.id === anchor.id}
           onSelect={() => onSelect({ kind: 'anchor', id: anchor.id })}
         />
       ))}
-
-      {scene.arms.map((arm) => {
-        return (
-          <group key={arm.id}>
-            <ArmTip
-              arm={arm}
-              scene={scene}
-              selection={selection}
-              settings={settings}
-              showLabel={visibleLabelSet.has(`arm:${arm.id}`)}
-              onSelect={() => onSelect({ kind: 'arm', id: arm.id })}
-            />
-          </group>
-        );
-      })}
-
-      {visibleTasks.map((task) => (
-        <TaskNode
-          key={task.id}
-          task={task}
-          selected={isSelected(selection, 'task', task.id)}
-          settings={settings}
-          showLabel={visibleLabelSet.has(`task:${task.id}`)}
-          onSelect={() => onSelect({ kind: 'task', id: task.id })}
-        />
-      ))}
-
-      {normalizedBugs.map((bug) => (
-        <BugNode
-          key={bug.id}
-          bug={bug}
-          selected={isSelected(selection, 'bug', bug.id)}
-          settings={settings}
-          showLabel={visibleLabelSet.has(`bug:${bug.id}`)}
-          onSelect={() => onSelect({ kind: 'bug', id: bug.id })}
-        />
-      ))}
-
-      {normalizedBubbles.map((bubble) => (
-        <BubbleNode
-          key={bubble.id}
-          bubble={bubble}
-          selected={isSelected(selection, 'bubble', bubble.id)}
-          settings={settings}
-          showLabel={visibleLabelSet.has(`bubble:${bubble.id}`)}
-          onSelect={() => onSelect({ kind: 'bubble', id: bubble.id })}
-        />
-      ))}
-
+      <Work
+        tasks={visibleTasks}
+        bugs={visibleBugs}
+        bubbles={visibleBubbles}
+        settings={settings}
+        selection={selection}
+        onSelect={onSelect}
+      />
+      {labelCandidates
+        .filter((c) => visibleLabelKeys.includes(c.key))
+        .map((c) => (
+          <SceneLabel key={c.key} position={c.position} offsetY={c.offsetY} label={c.label} tone={c.tone} />
+        ))}
       <OrbitControls
         ref={controlsRef}
         makeDefault
@@ -1751,11 +647,12 @@ export function GardenCanvas({ scene, settings, selection, onSelect }: GardenCan
   return (
     <div className="h-[74vh] min-h-[620px] overflow-hidden rounded-2xl border border-cyan-400/20 bg-[#020817] shadow-[0_0_0_1px_rgba(8,145,178,0.05),0_22px_60px_rgba(2,8,23,0.65)] lg:h-[78vh]">
       <Canvas
-        camera={{ position: [13, 10, 18], fov: 44, near: 0.1, far: 200 }}
+        camera={{ position: [0, 8, 39], fov: 48, near: 0.15, far: 260 }}
         onPointerMissed={() => onSelect(null)}
         frameloop="always"
         performance={{ min: 0.5 }}
-        dpr={[1, 1.5]}
+        gl={{ powerPreference: 'high-performance', antialias: true }}
+        dpr={[1, 1.25]}
       >
         <SceneContent scene={scene} settings={settings} selection={selection} onSelect={onSelect} />
       </Canvas>

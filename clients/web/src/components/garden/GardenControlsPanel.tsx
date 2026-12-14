@@ -1,4 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components';
+import { BUG_COLORS, TASK_COLORS } from './use-work-motion';
 
 import type { GardenDisplaySettings } from './types';
 
@@ -79,14 +80,14 @@ export function GardenControlsPanel({ settings, onChange }: GardenControlsPanelP
           <h4 className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-200/80">Layers</h4>
           <div className="space-y-2">
             <ToggleRow
-              label="Tasks"
-              description="Main work objects and their local blooms."
+              label="Active tasks"
+              description="Gems change color with status. Working arms pick them up."
               checked={settings.showTasks}
               onChange={(checked) => onChange({ showTasks: checked })}
             />
             <ToggleRow
               label="Bugs"
-              description="Urgent bug spikes near the affected work."
+              description="Crabs mark bugs along the outer reef."
               checked={settings.showBugs}
               onChange={(checked) => onChange({ showBugs: checked })}
             />
@@ -98,7 +99,7 @@ export function GardenControlsPanel({ settings, onChange }: GardenControlsPanelP
             />
             <ToggleRow
               label="Proposals"
-              description="Governance bubbles orbiting the brain."
+              description="Purple jellyfish above the brain."
               checked={settings.showProposals}
               onChange={(checked) => onChange({ showProposals: checked })}
             />
@@ -117,6 +118,26 @@ export function GardenControlsPanel({ settings, onChange }: GardenControlsPanelP
           </div>
         </div>
 
+        <details className="text-xs">
+          <summary className="cursor-pointer font-medium text-cyan-100">Task and bug colors</summary>
+          {[TASK_COLORS, BUG_COLORS].map((colors, index) => (
+            <div key={index} className="mt-3">
+              <h4 className="mb-2 font-semibold">{index === 0 ? 'Task gems' : 'Bug crabs'}</h4>
+              <ul className="grid grid-cols-2 gap-2">
+                {Object.entries(colors).map(([status, color]) => (
+                  <li key={status} className="flex items-center gap-2 capitalize">
+                    <span
+                      aria-hidden="true"
+                      className={`size-2.5 ${index === 0 ? 'rotate-45' : 'rounded-full'}`}
+                      style={{ backgroundColor: color }}
+                    />
+                    {status.replaceAll('_', ' ')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </details>
         <div className="space-y-2">
           <h4 className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-200/80">Display</h4>
           <div className="space-y-2">
@@ -128,15 +149,15 @@ export function GardenControlsPanel({ settings, onChange }: GardenControlsPanelP
             />
             <ToggleRow
               label="Links"
-              description="Show task assignment and consensus links."
+              description="Show task, bug, and consensus links."
               checked={settings.showLinks}
               onChange={(checked) => onChange({ showLinks: checked })}
             />
             <ToggleRow
-              label="Completed Tasks"
-              description="Keep recently completed work visible in the beds."
-              checked={settings.showCompleted}
-              onChange={(checked) => onChange({ showCompleted: checked })}
+              label="Completed task pile"
+              description="Keep the last 24 green gems under the octopus."
+              checked={settings.showGemPile}
+              onChange={(checked) => onChange({ showGemPile: checked })}
             />
             <ToggleRow
               label="Follow Selection"
@@ -152,7 +173,7 @@ export function GardenControlsPanel({ settings, onChange }: GardenControlsPanelP
           <div className="space-y-3">
             <SliderRow
               label="Brightness"
-              description="Overall scene luminance and bloom."
+              description="Adjust the light reaching the reef."
               value={settings.brightness}
               min={0.6}
               max={1.6}
@@ -161,9 +182,9 @@ export function GardenControlsPanel({ settings, onChange }: GardenControlsPanelP
             />
             <SliderRow
               label="Motion"
-              description="How much the scene breathes and jiggles."
+              description="Set the speed of the current. Zero pauses motion."
               value={settings.motion}
-              min={0.2}
+              min={0}
               max={1.8}
               step={0.1}
               onChange={(value) => onChange({ motion: value })}

@@ -29,7 +29,7 @@ const DEFAULT_SETTINGS: GardenDisplaySettings = {
   showHealth: true,
   showLabels: false,
   showLinks: true,
-  showCompleted: false,
+  showGemPile: true,
   followSelection: true,
   brightness: 1.3,
   motion: 1,
@@ -43,7 +43,9 @@ function loadStoredSettings(): GardenDisplaySettings {
 
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? { ...DEFAULT_SETTINGS, motion: 0 }
+      : DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<GardenDisplaySettings>;
     return { ...DEFAULT_SETTINGS, ...parsed };
   } catch {
@@ -71,9 +73,29 @@ function StatChip({
 export function GardenPage() {
   usePageTitle('Coleo Observatory - Garden');
 
-  const { data: scene, isLoading, isError, error } = useGardenScene();
+  const { data: snapshot, isLoading, isError, error } = useGardenScene();
   const [settings, setSettings] = useState<GardenDisplaySettings>(loadStoredSettings);
-  const [selection, setSelection] = useState<GardenSelection | null>({ kind: 'brain', id: 'brain' });
+  // The canvas and inspector share the same item order and layer visibility.
+  const { showTasks, showGemPile, showBugs, showDiscoveries, showProposals, showHealth } = settings;
+  const scene = useMemo(() => {
+    if (!snapshot) return undefined;
+    const tasks = showTasks ? snapshot.tasks.filter((task) => task.status !== 'completed') : [];
+    if (showGemPile) {
+      tasks.push(...snapshot.tasks
+        .filter((task) => task.status === 'completed')
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 24));
+    }
+    const visible = { proposal: showProposals, discovery: showDiscoveries, health: showHealth };
+    return {
+      ...snapshot,
+      tasks,
+      bugs: showBugs ? snapshot.bugs : [],
+      bubbles: snapshot.bubbles.filter((bubble) => visible[bubble.kind]),
+    };
+  }, [snapshot, showTasks, showGemPile, showBugs, showDiscoveries, showProposals, showHealth]);
+  // Start in the wide view so both the octopus and its treasure are visible.
+  const [selection, setSelection] = useState<GardenSelection | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [hudOpen, setHudOpen] = useState(false);
@@ -96,7 +118,7 @@ export function GardenPage() {
     ]);
 
     if (!knownIds.has(selection.id)) {
-      setSelection({ kind: 'brain', id: 'brain' });
+      setSelection(null);
     }
   }, [scene, selection]);
 
@@ -235,7 +257,7 @@ export function GardenPage() {
 
               {inspectorOpen ? (
                 <div className="absolute right-3 top-14 z-20 w-[min(86vw,290px)] max-w-full">
-                  <GardenInspector scene={scene} selection={selection} />
+                  <GardenInspector scene={scene} selection={selection} onSelect={setSelection} />
                 </div>
               ) : null}
             </>

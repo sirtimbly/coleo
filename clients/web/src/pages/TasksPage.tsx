@@ -46,7 +46,7 @@ import { StatusBurndownChart, TaskModal, TaskDiscussionPanel, TaskSummaryPanel, 
 import { useWebSocket, type WebSocketMessage } from "@/hooks/useWebSocket";
 import type { TaskUpdate } from "@/workbench/resource-updates";
 import type { ResourceSheetRowMove } from "@/workbench/ResourceSheet";
-import { useTasks, type TaskListQueryData } from "@/hooks/useTasks";
+import { useTask, useTasks, type TaskListQueryData } from "@/hooks/useTasks";
 import { ToolbarToggleButton } from '@/design-system/toolbar-toggle-button';
 import { NavigationButton } from '@/design-system/navigation-button';
 import { usePageTitle } from '@/hooks/usePageTitle';
@@ -605,18 +605,15 @@ export function TasksPage() {
 			Drafts Only
 		</ToolbarToggleButton>
 	);
+	// A deep link can point outside the loaded pages or the current filters.
+	const linkedId = searchParams.get("task");
+	const listedTask = linkedId ? tasks.find((task) => task.id === linkedId) : undefined;
+	const linkedTask = useTask(listedTask || isLoading ? null : linkedId).data?.pages[0]?.task;
 	useEffect(() => {
-		const taskId = searchParams.get("task");
 		const view = searchParams.get("view");
 		setSidebarTab(view === "discussions" ? "discussions" : "details");
-
-		if (!taskId) {
-			setSelectedTask(null);
-			return;
-		}
-
-		setSelectedTask(tasks.find((task) => task.id === taskId) || null);
-	}, [searchParams, tasks]);
+		setSelectedTask(listedTask ?? (linkedTask?.id === linkedId ? linkedTask : null));
+	}, [searchParams, linkedId, listedTask, linkedTask]);
 
 	const handleUpdateTask = useCallback(
 		async (taskId: string, updates: TaskUpdate) => {
@@ -885,15 +882,6 @@ export function TasksPage() {
 		},
 		[getTaskUiMeta, handleUpdateUi],
 	);
-
-	// Update selected task when tasks change
-	React.useEffect(() => {
-		setSelectedTask((current) => {
-			if (!current) return current;
-			const latest = tasks.find((task) => task.id === current.id) || null;
-			return latest === current ? current : latest;
-		});
-	}, [tasks]);
 
 	// Reset discussion count when selected task changes
 	React.useEffect(() => {

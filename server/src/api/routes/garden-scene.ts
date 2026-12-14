@@ -401,9 +401,7 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
     `,
   );
 
-  const tasks = safeAll<TaskSceneRow>(
-    db,
-    `
+  const taskProjection = `
       SELECT
         t.id,
         t.subject,
@@ -415,9 +413,12 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
         t.assigned_to,
         t.progress,
         t.updated_at
-      FROM tasks t
-      WHERE t.status IN ('pending', 'claimed', 'in_progress', 'completing', 'blocked')
-         OR (t.status = 'completed' AND t.updated_at >= datetime('now', '-2 days'))
+      FROM tasks t`;
+  const tasks = safeAll<TaskSceneRow>(
+    db,
+    `${taskProjection}
+      WHERE t.status IN ('draft', 'pending', 'claimed', 'in_progress', 'completing', 'blocked')
+         OR (t.status IN ('failed', 'cancelled') AND t.updated_at >= datetime('now', '-2 days'))
       ORDER BY
         CASE t.status
           WHEN 'in_progress' THEN 0
@@ -425,7 +426,9 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
           WHEN 'claimed' THEN 2
           WHEN 'blocked' THEN 3
           WHEN 'pending' THEN 4
-          ELSE 5
+          WHEN 'failed' THEN 5
+          WHEN 'draft' THEN 6
+          ELSE 7
         END,
         CASE t.priority
           WHEN 'critical' THEN 0
@@ -437,6 +440,14 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
       LIMIT 36
     `,
   );
+  // Give the pile its own budget so a full queue cannot displace completed gems.
+  tasks.push(...safeAll<TaskSceneRow>(
+    db,
+    `${taskProjection}
+      WHERE t.status = 'completed'
+      ORDER BY t.updated_at DESC, t.id DESC
+      LIMIT 24`,
+  ));
 
   const bugs = safeAll<BugSceneRow>(
     db,
