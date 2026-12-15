@@ -52,7 +52,7 @@ import { NavigationButton } from '@/design-system/navigation-button';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { useQueryClient } from "@tanstack/react-query";
 import { tasksKeys } from "@/lib/queryKeys";
-import { patchTaskInQueryData } from "@/lib/task-query-cache";
+import { patchTaskDetail, patchTaskInQueryData } from "@/lib/task-query-cache";
 import { formatTimelineTime, selectTaskTimeline } from "./task-timeline";
 import {
 	useIsWorkspacePanel,
@@ -914,12 +914,14 @@ export function TasksPage() {
 	}, []);
 
 	// Handle WebSocket messages for real-time updates
+	const panelTaskId = isWorkspacePanel ? linkedId : null;
 	const handleWSMessage = useCallback(
 		(msg: WebSocketMessage) => {
 			if (msg.channel !== "tasks" || !msg.event) return;
 
-			// WebSocket data can be used for more granular updates if needed
-			// const data = msg.data as TaskEventData;
+			if (panelTaskId && (msg.event !== "task.updated" || !isJsonObject(msg.data) || msg.data.taskId !== panelTaskId)) {
+				return;
+			}
 
 			switch (msg.event) {
 				case "task.created":
@@ -942,23 +944,25 @@ export function TasksPage() {
 						...msg.data.changes,
 						...(status ? { status } : {}),
 					} as Partial<Task>;
+					patchTaskDetail(queryClient, taskId, changes);
+					// Only the list subscriber adjusts counts for unloaded rows.
 					queryClient.setQueriesData<TaskListQueryData>(
 						{ queryKey: tasksKeys.lists() },
-						(current) => patchTaskInQueryData(current, taskId, changes, previousStatus),
+						(current) => patchTaskInQueryData(current, taskId, changes, panelTaskId ? undefined : previousStatus),
 					);
 					if (status) setBurndownRefresh((current) => current + 1);
 					break;
 				}
 			}
 		},
-		[queryClient, scheduleTaskRefresh],
+		[queryClient, scheduleTaskRefresh, panelTaskId],
 	);
 
 	// Subscribe to tasks channel
 	useWebSocket({
 		channels: ["tasks"],
 		onMessage: handleWSMessage,
-		autoConnect: !isNewTaskPage && (!isWorkspacePanel || !searchParams.has("task")),
+		autoConnect: !isNewTaskPage,
 	});
 
 	if (isNewTaskPage) {
