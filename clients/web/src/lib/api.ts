@@ -1121,6 +1121,7 @@ class ApiClient {
   // Tasks
   async listTasks(params?: {
     status?: string;
+    sort?: 'created-desc';
     priority?: string;
     domain?: string;
     assignedTo?: string;
@@ -1133,6 +1134,7 @@ class ApiClient {
   }, signal?: AbortSignal) {
     const query = new URLSearchParams();
     if (params?.status) query.set('status', params.status);
+    if (params?.sort) query.set('sort', params.sort);
     if (params?.priority) query.set('priority', params.priority);
     if (params?.domain) query.set('domain', params.domain);
     if (params?.assignedTo) query.set('assignedTo', params.assignedTo);

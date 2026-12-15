@@ -1,5 +1,19 @@
+import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+import { tasksKeys } from './queryKeys';
 import type { TaskListQueryData } from '@/hooks/useTasks';
-import type { Task } from '@/lib/api';
+import type { api, Task } from '@/lib/api';
+
+type TaskDetailData = InfiniteData<Awaited<ReturnType<typeof api.getTask>>>;
+
+export function patchTaskDetail(client: QueryClient, taskId: string, changes: Partial<Task>): void {
+  client.setQueryData<TaskDetailData>(tasksKeys.detail(taskId), (data) => {
+    if (!data) return data;
+    return {
+      ...data,
+      pages: data.pages.map((page) => ({ ...page, task: { ...page.task, ...changes } })),
+    };
+  });
+}
 
 export function patchTaskInQueryData(
   data: TaskListQueryData | undefined,

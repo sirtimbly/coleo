@@ -46,13 +46,13 @@ import { StatusBurndownChart, TaskModal, TaskDiscussionPanel, TaskSummaryPanel, 
 import { useWebSocket, type WebSocketMessage } from "@/hooks/useWebSocket";
 import type { TaskUpdate } from "@/workbench/resource-updates";
 import type { ResourceSheetRowMove } from "@/workbench/ResourceSheet";
-import { useTasks, type TaskListQueryData } from "@/hooks/useTasks";
+import { useTask, useTasks, type TaskListQueryData } from "@/hooks/useTasks";
 import { ToolbarToggleButton } from '@/design-system/toolbar-toggle-button';
 import { NavigationButton } from '@/design-system/navigation-button';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { useQueryClient } from "@tanstack/react-query";
 import { tasksKeys } from "@/lib/queryKeys";
-import { patchTaskInQueryData } from "@/lib/task-query-cache";
+import { patchTaskDetail, patchTaskInQueryData } from "@/lib/task-query-cache";
 import { formatTimelineTime, selectTaskTimeline } from "./task-timeline";
 import {
 	useIsWorkspacePanel,
@@ -605,18 +605,15 @@ export function TasksPage() {
 			Drafts Only
 		</ToolbarToggleButton>
 	);
+	// A deep link can point outside the loaded pages or the current filters.
+	const linkedId = searchParams.get("task");
+	const listedTask = linkedId ? tasks.find((task) => task.id === linkedId) : undefined;
+	const linkedTask = useTask(listedTask || isLoading ? null : linkedId).data?.pages[0]?.task;
 	useEffect(() => {
-		const taskId = searchParams.get("task");
 		const view = searchParams.get("view");
 		setSidebarTab(view === "discussions" ? "discussions" : "details");
-
-		if (!taskId) {
-			setSelectedTask(null);
-			return;
-		}
-
-		setSelectedTask(tasks.find((task) => task.id === taskId) || null);
-	}, [searchParams, tasks]);
+		setSelectedTask(listedTask ?? (linkedTask?.id === linkedId ? linkedTask : null));
+	}, [searchParams, linkedId, listedTask, linkedTask]);
 
 	const handleUpdateTask = useCallback(
 		async (taskId: string, updates: TaskUpdate) => {
@@ -886,15 +883,6 @@ export function TasksPage() {
 		[getTaskUiMeta, handleUpdateUi],
 	);
 
-	// Update selected task when tasks change
-	React.useEffect(() => {
-		setSelectedTask((current) => {
-			if (!current) return current;
-			const latest = tasks.find((task) => task.id === current.id) || null;
-			return latest === current ? current : latest;
-		});
-	}, [tasks]);
-
 	// Reset discussion count when selected task changes
 	React.useEffect(() => {
 		if (selectedTask?.id === undefined) {
@@ -926,12 +914,14 @@ export function TasksPage() {
 	}, []);
 
 	// Handle WebSocket messages for real-time updates
+	const panelTaskId = isWorkspacePanel ? linkedId : null;
 	const handleWSMessage = useCallback(
 		(msg: WebSocketMessage) => {
 			if (msg.channel !== "tasks" || !msg.event) return;
 
-			// WebSocket data can be used for more granular updates if needed
-			// const data = msg.data as TaskEventData;
+			if (panelTaskId && (msg.event !== "task.updated" || !isJsonObject(msg.data) || msg.data.taskId !== panelTaskId)) {
+				return;
+			}
 
 			switch (msg.event) {
 				case "task.created":
@@ -954,23 +944,25 @@ export function TasksPage() {
 						...msg.data.changes,
 						...(status ? { status } : {}),
 					} as Partial<Task>;
+					patchTaskDetail(queryClient, taskId, changes);
+					// Only the list subscriber adjusts counts for unloaded rows.
 					queryClient.setQueriesData<TaskListQueryData>(
 						{ queryKey: tasksKeys.lists() },
-						(current) => patchTaskInQueryData(current, taskId, changes, previousStatus),
+						(current) => patchTaskInQueryData(current, taskId, changes, panelTaskId ? undefined : previousStatus),
 					);
 					if (status) setBurndownRefresh((current) => current + 1);
 					break;
 				}
 			}
 		},
-		[queryClient, scheduleTaskRefresh],
+		[queryClient, scheduleTaskRefresh, panelTaskId],
 	);
 
 	// Subscribe to tasks channel
 	useWebSocket({
 		channels: ["tasks"],
 		onMessage: handleWSMessage,
-		autoConnect: !isNewTaskPage && (!isWorkspacePanel || !searchParams.has("task")),
+		autoConnect: !isNewTaskPage,
 	});
 
 	if (isNewTaskPage) {

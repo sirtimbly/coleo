@@ -401,9 +401,7 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
     `,
   );
 
-  const tasks = safeAll<TaskSceneRow>(
-    db,
-    `
+  const taskProjection = `
       SELECT
         t.id,
         t.subject,
@@ -415,9 +413,12 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
         t.assigned_to,
         t.progress,
         t.updated_at
-      FROM tasks t
-      WHERE t.status IN ('pending', 'claimed', 'in_progress', 'completing', 'blocked')
-         OR (t.status = 'completed' AND t.updated_at >= datetime('now', '-2 days'))
+      FROM tasks t`;
+  const tasks = safeAll<TaskSceneRow>(
+    db,
+    `${taskProjection}
+      WHERE t.status IN ('draft', 'pending', 'claimed', 'in_progress', 'completing', 'blocked')
+         OR (t.status IN ('failed', 'cancelled') AND t.updated_at >= datetime('now', '-2 days'))
       ORDER BY
         CASE t.status
           WHEN 'in_progress' THEN 0
@@ -425,7 +426,9 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
           WHEN 'claimed' THEN 2
           WHEN 'blocked' THEN 3
           WHEN 'pending' THEN 4
-          ELSE 5
+          WHEN 'failed' THEN 5
+          WHEN 'draft' THEN 6
+          ELSE 7
         END,
         CASE t.priority
           WHEN 'critical' THEN 0
@@ -437,6 +440,14 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
       LIMIT 36
     `,
   );
+  // Give the pile its own budget so a full queue cannot displace completed gems.
+  tasks.push(...safeAll<TaskSceneRow>(
+    db,
+    `${taskProjection}
+      WHERE t.status = 'completed'
+      ORDER BY t.updated_at DESC, t.id DESC
+      LIMIT 24`,
+  ));
 
   const bugs = safeAll<BugSceneRow>(
     db,
@@ -451,22 +462,31 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
         updated_at
       FROM bugs
       WHERE archived = 0
+        AND (
+          id IN (
+            SELECT id FROM bugs WHERE archived = 0
+            ORDER BY
+              CASE status
+                WHEN 'open' THEN 0
+                WHEN 'investigating' THEN 1
+                WHEN 'fixing' THEN 2
+                WHEN 'verifying' THEN 3
+                ELSE 4
+              END,
+              CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+              updated_at DESC
+            LIMIT 20
+          )
+          OR id IN (SELECT current_bug_id FROM arms WHERE status NOT IN ('stopped', 'error'))
+          OR (
+            assignee_arm_id IN (SELECT id FROM arms WHERE status NOT IN ('stopped', 'error'))
+            AND (status IN ('investigating', 'fixing', 'verifying')
+              OR (status IN ('resolved', 'closed') AND datetime(updated_at) >= datetime('now', '-1 minute')))
+          )
+        )
       ORDER BY
-        CASE status
-          WHEN 'open' THEN 0
-          WHEN 'investigating' THEN 1
-          WHEN 'fixing' THEN 2
-          WHEN 'verifying' THEN 3
-          ELSE 4
-        END,
-        CASE priority
-          WHEN 'critical' THEN 0
-          WHEN 'high' THEN 1
-          WHEN 'medium' THEN 2
-          ELSE 3
-        END,
+        CASE status WHEN 'fixing' THEN 0 WHEN 'investigating' THEN 1 WHEN 'verifying' THEN 2 ELSE 3 END,
         updated_at DESC
-      LIMIT 20
     `,
   );
 

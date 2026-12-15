@@ -7,7 +7,7 @@ export interface GardenDisplaySettings {
   showHealth: boolean;
   showLabels: boolean;
   showLinks: boolean;
-  showCompleted: boolean;
+  showGemPile: boolean;
   followSelection: boolean;
   brightness: number;
   motion: number;

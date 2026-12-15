@@ -11,7 +11,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { api, type Task } from '@/lib/api';
 import { tasksKeys } from '@/lib/queryKeys';
-import { patchTaskInQueryData } from '@/lib/task-query-cache';
+import { patchTaskDetail, patchTaskInQueryData } from '@/lib/task-query-cache';
 import { useToast } from '@/hooks/useToast';
 import { useMemo } from 'react';
 
@@ -135,6 +135,7 @@ export function useTasks(filters?: TaskFilters, enabled = true) {
       return { previousData };
     },
     onSuccess: (task) => {
+      patchTaskDetail(queryClient, task.id, task);
       queryClient.setQueryData(
         tasksKeys.list(filters ?? {}),
         (old: TaskListQueryData | undefined) => patchTaskInQueryData(old, task.id, task),
