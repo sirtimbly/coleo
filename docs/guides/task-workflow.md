@@ -10,7 +10,15 @@ banner:
 
 # Task Workflow
 
-Tasks are the brain's durable work queue. A status controls whether work can be assigned; it is not only a display label.
+Open **Tasks** to see which parts of your plan are available, who has claimed
+them, and what needs review. Open a task to read the discussion before
+reassigning work or changing its status.
+
+In the [expense example](./getting-started#sample-plan), one arm might be
+writing the program while another has already delivered the sample. If the
+sample task says `completing`, check for a review request in the
+[Inbox](./inbox). The agent has reported its result, but validation or
+approval is still pending.
 
 ## Statuses
 

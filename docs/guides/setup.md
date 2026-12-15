@@ -1,29 +1,33 @@
 ---
 title: Set up Coleo
-description: Run the setup wizard, connect your preferred client, and wait for central service readiness.
+description: Set up Coleo locally, connect to an existing workspace, or add another machine to run agents.
 ---
 
 # Set up Coleo
 
-`coleo-ops init` configures a local workspace, connects a client to an existing
-server, or adds an Arm Host. It preserves existing runtime files and records its
-progress so you can resume after fixing a failed check. `setup` remains an alias
-for `init`.
+**First time here?** [Try Coleo with two agents](./getting-started) walks you
+through installation, a sample project, and your first review.
+
+Use this guide to choose what runs on this machine. `coleo-ops init` saves
+progress so you can resume after a failed check.
+
+| I want to… | Choose in the wizard |
+| --- | --- |
+| Start a project on this computer | [Run everything here](#run-everything-on-this-machine) |
+| Use a workspace someone else runs | [Connect to an existing server](#connect-to-an-existing-server) |
+| Run more agents for an existing project | [Add an Arm Host](#add-an-arm-host) |
 
 ## Install the operations tool
 
-For a release containing `coleo-ops`, use the [component installer](./installation):
+If you don't have `coleo-install`, [install the setup tool](./getting-started#install-coleo).
+If you already have the [component installer](./installation), run:
 
 ```sh
-coleo-install install ops --version VERSION
-coleo-ops init
+coleo-install install ops --version 1.0.0
 ```
 
-Replace `VERSION` with the release version. The `ops` component includes its
-private Bun runtime and operator implementation; it does not start services or
-install a user client until you run setup. Older releases without `dist/ops.js`
-cannot provide this component. Setup installs missing selected clients from its
-matching release; use `--release VERSION` and `--prefix PATH` to customize this.
+Use your release version in place of `1.0.0` if different. Setup installs
+missing components from the matching release when you confirm the configuration.
 
 The wizard requires the client CLI for every role, including an Arm Host.
 For manual setup, see [Host operator CLI](./cli). For a repository checkout,
@@ -41,7 +45,7 @@ cd /path/to/project
 coleo-ops init
 ```
 
-1. Choose **local**.
+1. Choose **Run everything here** (`local`).
 2. Select any combination of optional clients from the checklist. **CLI** is
    checked and locked. Use the arrow keys to navigate and Space to toggle
    **Python/Textual**, **web**, and **Swift/macOS**; press Enter to continue. The native app
@@ -109,9 +113,8 @@ required CLI and skips the checklist. The older `--client` flag remains an alias
 - **CLI / Python Textual:** setup validates the API and saves the selected named
   connection through `coleo-client`. It refuses to replace a name pointing at a
   different server. Use `--connection NAME` to choose another name.
-- **Web:** setup prints the web-host launch instruction. Start it with
-  `COLEO_API_URL` set to your server origin, open the browser, and enter the API
-  key in Settings. Browser authentication belongs to the browser/session.
+- **Web:** run the command printed by the wizard in a second terminal, open
+  the printed URL, and enter the Coleo API key in Settings if prompted.
 - **Swift/macOS:** open Coleo Workbench and add the server in its Connections
   settings. Native credentials belong to the native client.
 

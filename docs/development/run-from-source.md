@@ -73,13 +73,31 @@ instead of starting `dev:core` and `web:dev` separately.
 
 ## Run the setup wizard from source
 
-To test the [Setup Wizard](../guides/setup) itself, install the
-[client executable](./terminal-client#install-the-checkout-as-a-tool) first if
-there is no matching release. The wizard requires the CLI even for an Arm Host.
+To try the [two-agent walkthrough](../guides/getting-started) before the
+release installer is available, use a checkout with Bun and
+[uv](https://docs.astral.sh/uv/getting-started/installation/). From the
+checkout root, prepare the web and terminal clients:
 
 ```sh
-mise exec -- bun run server/src/cli/ops.ts init
+bun install --frozen-lockfile
+uv sync --locked --no-dev
+export COLEO_SRC="$PWD"
+export PATH="$COLEO_SRC/.venv/bin:$PATH"
+cd ..
 ```
+
+Create the [sample project and plan](../guides/getting-started#sample-plan)
+in that same terminal. From `coleo-expenses`, replace the `coleo-ops init`
+command in [step 3](../guides/getting-started#start-workspace) with:
+
+```sh
+bun run "$COLEO_SRC/server/src/cli/ops.ts" init --role local --clients web --workspace "$PWD" --connection expenses
+```
+
+In the second terminal, add the checkout's `.venv/bin` directory to `PATH`
+before running the printed web command. For later steps, use
+`bun run "$COLEO_SRC/server/src/cli/server.ts"` in place of `coleo-server`,
+`agent.ts` for `coleo-agent`, and `ops.ts` for `coleo-ops`.
 
 With a linked checkout and no `coleo-install`, selecting web uses the checkout's
 web build. If the assets are missing, the wizard runs `bun run web:build` and

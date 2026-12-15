@@ -5,9 +5,13 @@ description: Draft your first project plan, get the Brain’s review, and decide
 
 # How planning works
 
-After installation, give Coleo one outcome you want from this workspace. The
-plan lives in `.project/plan.md`. You can draft and edit it in the web client
-before the Brain sees a new revision.
+Give Coleo one outcome and a way to check it. The plan lives in
+`.project/plan.md`. You can edit it in your repository or use the web client.
+
+If you ran the [two-agent example](./getting-started#sample-plan), try adding
+one requirement: “Accept decimal amounts and always print two decimal places.”
+Update the sample and expected output too. Then [review the task changes](#decide-what-happens-to-existing-tasks)
+to see which work Coleo picked up.
 
 ## Create your first plan
 
