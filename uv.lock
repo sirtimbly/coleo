@@ -26,7 +26,7 @@ wheels = [
 
 [[package]]
 name = "coleo-inbox"
-version = "0.14.4"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
