@@ -1,5 +1,6 @@
 ---
-title: Try Coleo with two agents
+title: Getting started with Coleo
+outline: [2, 3]
 description: Install Coleo locally, give two coding agents a shared Markdown plan, and check their work in a small Git repository.
 banner:
   src: /coleo-guide-getting-started.png
@@ -8,17 +9,23 @@ banner:
   position: center 52%
 ---
 
-# Try Coleo with two agents
+# Getting started with Coleo
+
+## One-step installation {#install-coleo}
+
+<!--@include: ../.vitepress/snippets/install-ops.md-->
+
+## Try Coleo with two agents
 
 Build a small command-line tool that totals expenses by category. Give Coleo
 one plan with two independent tasks: write the program and prepare a sample
-that proves it works. You'll see which agent claims each task, where to answer
-questions, and how to check the result yourself.
+that proves it works. You'll see which agent claims each task and how to check
+the result yourself.
 
 This walkthrough runs everything on **one machine**. If you're joining an
 existing project, [connect to its server](./setup#connect-to-an-existing-server) instead.
 
-## 1. Install Coleo {#install-coleo}
+### 1. Prepare your tools
 
 You'll need Git and Python 3 for the sample project.
 Install [OpenCode](https://opencode.ai/docs/) and connect a model
@@ -28,9 +35,7 @@ Coleo's coordinator, the **Brain**, also needs model access. Have your provider
 key ready for setup. The Brain and the agents make real model calls that may
 incur charges.
 
-<!--@include: ../.vitepress/snippets/install-ops.md-->
-
-## 2. Give the agents a shared plan {#sample-plan}
+### 2. Give the agents a shared plan {#sample-plan}
 
 Start in a new directory so you can inspect exactly what the agents change.
 Copy this block into the same terminal:
@@ -59,7 +64,7 @@ PLAN
 The two tasks share a specification but touch different files. That gives the
 agents room to work in parallel without needing separate prompts.
 
-## 3. Start the workspace {#start-workspace}
+### 3. Start the workspace {#start-workspace}
 
 From `coleo-expenses`, run:
 
@@ -85,7 +90,7 @@ program and the sample. If the queue is empty, open **Config → Open project
 plan**, choose **Save & check**, then **Review task changes** to add any
 missing tasks. [How planning works](./how-planning-works) explains the review.
 
-## 4. Start two agents {#start-agents}
+### 4. Start two agents {#start-agents}
 
 Coleo calls each coding agent an **arm**. The local **Arm Host** that setup
 started can run both of them.
@@ -104,7 +109,7 @@ an agent asks how to sort the output, choose **Resolve blocker**, enter
 “Sort alphabetically by category,” then **Record decision and resume**.
 If you see an approval request, check the files before accepting the work.
 
-## 5. Check the result {#check-result}
+### 5. Check the result {#check-result}
 
 Once both sets of files exist, run these commands in the first terminal:
 
@@ -125,7 +130,7 @@ The repeated `food` row checks that the program adds amounts rather than
 keeping only the last value. If the results differ, open the relevant task
 and share the actual output in its discussion.
 
-## 6. Stop the trial {#stop-trial}
+### 6. Stop the trial {#stop-trial}
 
 Stop both agents from **Arms**, then press **Ctrl+C** in the web terminal.
 In the first terminal, from `coleo-expenses`, stop the background services:

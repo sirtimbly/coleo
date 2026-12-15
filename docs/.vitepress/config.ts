@@ -47,7 +47,7 @@ export default defineConfig({
 				{
 					text: "Start here",
 					items: [
-						{ text: "Try Coleo with two agents", link: "/guides/getting-started" },
+						{ text: "Getting started", link: "/guides/getting-started" },
 						{ text: "Setup wizard", link: "/guides/setup" },
 					],
 				},
