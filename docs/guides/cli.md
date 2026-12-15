@@ -38,8 +38,12 @@ Local initialization, IMAP, MCP, Git helpers, arm log files, discovery summariza
 report backfill, and prompt/harness diagnostics remain available under `coleo`.
 The legacy `coleo agent start` remains foreground; use `coleo-agent run` for that behavior.
 
-Client arm spawning is noninteractive and uses the `opencode-api` harness on the
-selected host. Legacy `--terminal tmux` spawning is retired; use `arms watch ID`
+Run `coleo-client tui arms` for the live Textual dashboard. Press **N** to spawn,
+**Enter** to inspect progress, **1–4** to switch views, **M** to message an arm,
+and **X** to stop its session. **?** shows the other controls.
+
+`coleo-client arms spawn` guides you through setup in a terminal. Use `--no-input`
+for automation. Legacy `--terminal tmux` spawning is retired; use `arms watch ID`
 to observe the remote conversation. `arms list` is a one-shot command;
 `arms list --watch` enables repeated snapshots. Watch/tail JSON output is JSONL,
 while one-shot commands return versioned JSON objects.

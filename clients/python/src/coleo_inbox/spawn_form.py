@@ -39,6 +39,28 @@ def catalog_choices(items):
     return choices
 
 
+async def arm_hosts(api):
+    supported = SCHEMA["properties"]["harness"]["enum"]
+    agents = records(await api.request("/api/agents"), "agents")
+    hosts = [(a["agentId"], f"{a.get('hostname', 'Host')} · {a['agentId']}") for a in agents
+             if a.get("agentId") and any(h in (a.get("capabilities") or []) for h in supported)]
+    if not hosts:
+        raise ValueError("No compatible arm host connected. Run `coleo agent start` on the target machine.")
+    return hosts
+
+
+async def model_catalog(api, agent_id, model=None):
+    catalog = await api.request(f"/api/opencode/agents/{encoded(agent_id)}/providers")
+    available = {}
+    for provider in records(catalog, "providers"):
+        if provider.get("connected") is False or not provider.get("id"):
+            continue
+        models = [m for m in records(provider, "models") if m.get("id") and (not model or m["id"] == model)]
+        if models:
+            available[provider["id"]] = {**provider, "models": models}
+    return available
+
+
 async def choose_model(api, form, options, defaults):
     if options.provider and options.model:
         return
@@ -50,8 +72,7 @@ async def choose_model(api, form, options, defaults):
 
     form.console.print("Loading providers and models from the arm host…", style="dim")
     try:
-        catalog = await api.request(f"/api/opencode/agents/{encoded(options.agent_id)}/providers")
-        providers = records(catalog, "providers")
+        available = await model_catalog(api, options.agent_id, options.model)
     except ApiError as exc:
         if exc.status not in (409, 502, 503, 504):
             raise
@@ -62,15 +83,6 @@ async def choose_model(api, form, options, defaults):
                 setattr(options, field.dest, form.ask(field, hint=hint))
         return
 
-    available = {}
-    for provider in providers:
-        if provider.get("connected") is False or not provider.get("id"):
-            continue
-        models = [m for m in records(provider, "models") if m.get("id")]
-        if options.model:
-            models = [m for m in models if m["id"] == options.model]
-        if models:
-            available[provider["id"]] = {**provider, "models": models}
     if options.provider and options.provider not in available:
         raise ValueError(f"No enabled models for provider {options.provider} on this arm host")
     if not available:
@@ -90,11 +102,7 @@ async def fill_spawn(api, console, options, arms):
     console.print("Spawn an arm", style="bold")
     console.print("Enter accepts a suggestion or skips an optional field. Ctrl+C cancels.", style="dim")
     supported = SCHEMA["properties"]["harness"]["enum"]
-    agents = records(await api.request("/api/agents"), "agents")
-    hosts = [(a["agentId"], f"{a.get('hostname', 'Host')} · {a['agentId']}") for a in agents
-             if a.get("agentId") and any(h in (a.get("capabilities") or []) for h in supported)]
-    if not hosts:
-        raise ValueError("No compatible arm host connected. Run `coleo agent start` on the target machine.")
+    hosts = await arm_hosts(api)
     if options.agent_id and options.agent_id not in dict(hosts):
         raise ValueError("Selected agent is not connected or does not support the harness")
 

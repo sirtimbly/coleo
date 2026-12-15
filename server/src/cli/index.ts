@@ -69,7 +69,7 @@ for (const name of ["tasks", "bugs", "mail", "config", "activity", "status"]) {
   registerClientMigration(program, name, name);
 }
 registerClientMigration(program, "inbox", "inbox", { views: "views", validate: "validate" });
-registerClientMigration(program, "arms", "arms list --watch");
+registerClientMigration(program, "arms", "tui arms");
 registerClientMigration(program, "tui", "tui");
 registerClientMigration(program, "web", "web");
 

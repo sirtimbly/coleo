@@ -16,6 +16,7 @@ API-only operations target the selected server.
   web [--host HOST] [--port PORT]  Run the installed web client
   modules | views | validate | tui | inbox | tasks | bugs | brain | dashboard
   hosts | harnesses | services
+  tui arms   Live arm progress, messages, spawn and session controls
   arms | agents | activity | status | mail | discoveries | config | status-reports
   --profile ID              Named-view query profile, not a server connection
   --catalog PATH            Module catalog for domain commands

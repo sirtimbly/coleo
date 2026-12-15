@@ -48,9 +48,10 @@ def decode_catalog(data):
         for key in ("id", "title", "description", "symbol", "renderer"):
             if not isinstance(entry.get(key), str) or key != "description" and not entry[key].strip():
                 raise ValueError(f"Module needs a valid {key}")
-        if entry["id"] in result or entry["id"] in reserved or entry["id"].startswith("-"):
+        builtin_arms = entry["id"] == entry["renderer"] == "arms"
+        if entry["id"] in result or (entry["id"] in reserved and not builtin_arms) or entry["id"].startswith("-"):
             raise ValueError(f"Duplicate or reserved module ID: {entry['id']}")
-        if entry["renderer"] not in {"messaging", "tasks", "bugs", "brain", "dashboard", "hosts"}:
+        if entry["renderer"] not in {"messaging", "tasks", "bugs", "brain", "dashboard", "hosts", "arms"}:
             raise ValueError(f"Unsupported renderer: {entry['renderer']}")
         for key in ("namedView", "facet", "mailbox", "brainCategory", "presentation"):
             if entry.get(key) is not None and (not isinstance(entry[key], str) or not entry[key]):
