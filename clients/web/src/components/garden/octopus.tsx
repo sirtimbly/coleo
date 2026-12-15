@@ -127,35 +127,80 @@ function Limb({
   );
 }
 
-function Eye({ side, motion }: { side: number; motion: number }) {
+const expressions = {
+  calm: { lift: 1.64, slope: -0.08, eyes: 1, pupil: 1, smile: 0.31, width: 0.46, tilt: -0.04 },
+  focused: { lift: 1.69, slope: -0.06, eyes: 1, pupil: 1.04, smile: 0.33, width: 0.49, tilt: 0.055 },
+  curious: { lift: 1.82, slope: -0.12, eyes: 1.09, pupil: 1.08, smile: 0.24, width: 0.38, tilt: 0.19 },
+  delighted: { lift: 1.94, slope: 0.04, eyes: 0.84, pupil: 1.1, smile: 0.47, width: 0.59, tilt: -0.12 },
+  worried: { lift: 1.62, slope: -0.49, eyes: 1.03, pupil: 0.85, smile: -0.23, width: 0.4, tilt: 0.08 },
+  sleepy: { lift: 1.17, slope: -0.18, eyes: 0.38, pupil: 0.92, smile: 0.09, width: 0.33, tilt: -0.17 },
+};
+type Mood = keyof typeof expressions;
+
+// Bend a rounded ridge over the eye and wrap its outer end around the mantle.
+function browGeometry(side: number) {
+  const geometry = new T.SphereGeometry(1, 32, 16);
+  const positions = geometry.attributes.position;
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i);
+    const outer = x * side;
+    positions.setXYZ(
+      i,
+      x * 0.82,
+      positions.getY(i) * 0.17 - 0.19 * x * x,
+      positions.getZ(i) * 0.24 - 0.33 * outer - 0.13 * x * x,
+    );
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function Eye({ side, motion, mood }: { side: number; motion: number; mood: React.RefObject<Mood> }) {
   const eye = useRef<T.Group>(null),
-    pupil = useRef<T.Group>(null);
-  useFrame(({ clock }) => {
+    pupil = useRef<T.Group>(null),
+    brow = useRef<T.Mesh>(null);
+  const ridge = useMemo(() => browGeometry(side), [side]);
+  useFrame(({ clock }, dt) => {
+    if (!eye.current || !pupil.current || !brow.current) return;
     const t = clock.elapsedTime * motion;
-    if (eye.current) eye.current.scale.y = 1 - 0.97 * Math.pow(Math.max(0, Math.sin(t * 1.38)), 320);
-    if (pupil.current) pupil.current.position.x = 0.12 * Math.tanh(6 * Math.sin(t * 0.87)) - 0.07 * side;
+    const face = expressions[mood.current];
+    const blend = motion ? 1 - Math.exp(-dt * 8) : 1;
+    const blink = Math.pow(Math.max(0, Math.sin(t * 1.38)), 320);
+    const raise = mood.current === 'curious' ? 0.28 * side : 0.045 * Math.sin(t * 1.7 + side);
+    brow.current.position.y += (face.lift + raise - brow.current.position.y) * blend;
+    brow.current.rotation.z += (side * face.slope - brow.current.rotation.z) * blend;
+    eye.current.scale.y += (face.eyes - eye.current.scale.y) * blend;
+    eye.current.scale.y = Math.min(eye.current.scale.y, 1.12 - 1.09 * blink);
+    pupil.current.scale.setScalar(T.MathUtils.lerp(pupil.current.scale.x, face.pupil, blend));
+    pupil.current.position.x = 0.12 * Math.tanh(6 * Math.sin(t * 0.87)) - 0.07 * side;
+    pupil.current.position.y += ((mood.current === 'focused' ? -0.12 : 0.02) - pupil.current.position.y) * blend;
   });
   return (
-    <group ref={eye} position={[side * 1.25, 0.36, 2.61]}>
-      <mesh scale={[0.86, 0.98, 0.64]}>
-        <sphereGeometry args={[1, 32, 24]} />
-        <meshPhongMaterial color="#fff8df" />
+    <>
+      <mesh ref={brow} geometry={ridge} position={[side * 1.25, 1.64, 2.73]}>
+        <meshPhongMaterial color="#ee5941" emissive="#641a29" specular="#794138" shininess={14} />
       </mesh>
-      <group ref={pupil} position={[0, 0.02, 0.49]}>
-        <mesh scale={[0.59, 0.68, 0.27]}>
-          <sphereGeometry args={[1, 24, 18]} />
-          <meshPhongMaterial color="#211839" shininess={52} />
+      <group ref={eye} position={[side * 1.25, 0.36, 2.61]}>
+        <mesh scale={[0.86, 0.98, 0.64]}>
+          <sphereGeometry args={[1, 32, 24]} />
+          <meshPhongMaterial color="#fff8df" />
         </mesh>
-        <mesh position={[-0.18, 0.25, 0.23]}>
-          <sphereGeometry args={[0.155, 12, 10]} />
-          <meshBasicMaterial color="white" />
-        </mesh>
-        <mesh position={[0.19, -0.18, 0.26]}>
-          <sphereGeometry args={[0.068, 10, 8]} />
-          <meshBasicMaterial color="#bceeff" />
-        </mesh>
+        <group ref={pupil} position={[0, 0.02, 0.49]}>
+          <mesh scale={[0.59, 0.68, 0.27]}>
+            <sphereGeometry args={[1, 24, 18]} />
+            <meshPhongMaterial color="#211839" shininess={52} />
+          </mesh>
+          <mesh position={[-0.18, 0.25, 0.23]}>
+            <sphereGeometry args={[0.155, 12, 10]} />
+            <meshBasicMaterial color="white" />
+          </mesh>
+          <mesh position={[0.19, -0.18, 0.26]}>
+            <sphereGeometry args={[0.068, 10, 8]} />
+            <meshBasicMaterial color="#bceeff" />
+          </mesh>
+        </group>
       </group>
-    </group>
+    </>
   );
 }
 
@@ -177,18 +222,38 @@ export function Octopus({
   const { brain, arms } = scene;
   const p = brain.position;
   const placeholders = useMemo(() => placeholderSlots(arms, p, minimumTentacles), [arms, p, minimumTentacles]);
-  const sad =
+  const mood = useRef<Mood>('calm');
+  const mouth = useRef<T.Mesh>(null);
+  const tilt = useRef(0);
+  const lastCompleted = useRef(brain.completedToday);
+  const celebrateUntil = useRef(0);
+  const worried =
     brain.status === 'stopped' ||
-    (arms.length > 0 &&
-      arms.every((a) => [a.lifecycleState, a.legacyStatus].some((s) => s === 'stuck' || s === 'dead')));
+    scene.stats.conflictZones > 0 ||
+    arms.some((arm) => arm.lifecycleState === 'stuck' || arm.lifecycleState === 'dead');
+  const working = arms.some((arm) => arm.legacyStatus === 'busy' || arm.lifecycleState === 'working');
   const pick = () => onSelect({ kind: 'brain', id: brain.id });
   const selected = selection?.kind === 'brain';
-  useFrame(({ camera, clock }) => {
-    if (!head.current || !body.current) return;
+  useFrame(({ camera, clock }, dt) => {
+    if (!head.current || !body.current || !mouth.current) return;
     const t = clock.elapsedTime * motion;
+    if (brain.completedToday > lastCompleted.current && motion) celebrateUntil.current = clock.elapsedTime + 2.8;
+    lastCompleted.current = brain.completedToday;
+    if (worried) mood.current = 'worried';
+    else if (brain.status === 'paused') mood.current = 'sleepy';
+    else if (clock.elapsedTime < celebrateUntil.current) mood.current = 'delighted';
+    else if (selected) mood.current = 'curious';
+    else mood.current = working ? 'focused' : 'calm';
+    const face = expressions[mood.current];
+    const blend = motion ? 1 - Math.exp(-dt * 7) : 1;
+    tilt.current += (face.tilt - tilt.current) * blend;
+    const lip = mouth.current;
+    lip.scale.x += (face.width / 0.43 - lip.scale.x) * blend;
+    lip.rotation.x += (Math.acos(-face.smile / 0.5) - lip.rotation.x) * blend;
+    lip.position.y += (-0.65 + face.smile * 0.5 - lip.position.y) * blend;
     body.current.position.y = p.y + bodyBob(t);
     head.current.lookAt(camera.position);
-    head.current.rotateZ(0.065 * Math.sin(t * 0.81) - 0.045);
+    head.current.rotateZ(0.065 * Math.sin(t * 0.81) + tilt.current);
     head.current.rotateY(0.085 * Math.sin(t * 0.87));
     head.current.scale.y = 1 + 0.024 * Math.cos(t * 1.16);
   });
@@ -212,7 +277,7 @@ export function Octopus({
         </mesh>
         {[-1, 1].map((side) => (
           <group key={side}>
-            <Eye side={side} motion={motion} />
+            <Eye side={side} motion={motion} mood={mood} />
             <mesh position={[side * 1.85, -0.42, 2.01]} rotation={[0.37, side * 0.62, 0]} scale={[0.48, 0.235, 0.16]}>
               <sphereGeometry args={[1, 18, 12]} />
               <meshBasicMaterial color="#ff9a86" />
@@ -229,7 +294,7 @@ export function Octopus({
             ))}
           </group>
         ))}
-        <mesh position={[0, sad ? -0.81 : -0.37, 2.62]} rotation={[0.43, 0, sad ? 0 : Math.PI]}>
+        <mesh ref={mouth} position={[0, -0.44, 2.64]} rotation={[2.24, 0, 0]}>
           <torusGeometry args={[0.43, 0.097, 10, 24, Math.PI]} />
           <meshBasicMaterial color="#4b1531" />
         </mesh>

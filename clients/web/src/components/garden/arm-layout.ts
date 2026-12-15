@@ -1,18 +1,17 @@
 import type { GardenScene, GardenSceneArm, GardenVec3 } from '@/lib/api';
 
-const INACTIVE = new Set(['spawning', 'disconnected', 'stopped', 'error', 'dead']);
-
 export function runningGardenScene(scene: GardenScene): GardenScene {
+  // legacyStatus is arms.status, the source for scene.stats.activeArms. The
+  // lifecycle snapshot can still say "stopped" after a process has restarted.
   const arms = scene.arms.filter(
-    (arm) => !INACTIVE.has(arm.legacyStatus) && !INACTIVE.has(arm.lifecycleState ?? ''),
+    (arm) => arm.legacyStatus !== 'stopped' && arm.legacyStatus !== 'error',
   );
-  if (arms.length === scene.arms.length && arms.length === scene.stats.activeArms) return scene;
+  if (arms.length === scene.arms.length) return scene;
   const ids = new Set(arms.map((arm) => arm.id));
   return {
     ...scene,
     arms,
     links: scene.links.filter((link) => ids.has(link.kind === 'brain_arm' ? link.targetId : link.sourceId)),
-    stats: { ...scene.stats, activeArms: arms.length },
   };
 }
 

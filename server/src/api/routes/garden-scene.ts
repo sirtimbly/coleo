@@ -462,22 +462,31 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
         updated_at
       FROM bugs
       WHERE archived = 0
+        AND (
+          id IN (
+            SELECT id FROM bugs WHERE archived = 0
+            ORDER BY
+              CASE status
+                WHEN 'open' THEN 0
+                WHEN 'investigating' THEN 1
+                WHEN 'fixing' THEN 2
+                WHEN 'verifying' THEN 3
+                ELSE 4
+              END,
+              CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+              updated_at DESC
+            LIMIT 20
+          )
+          OR id IN (SELECT current_bug_id FROM arms WHERE status NOT IN ('stopped', 'error'))
+          OR (
+            assignee_arm_id IN (SELECT id FROM arms WHERE status NOT IN ('stopped', 'error'))
+            AND (status IN ('investigating', 'fixing', 'verifying')
+              OR (status IN ('resolved', 'closed') AND datetime(updated_at) >= datetime('now', '-1 minute')))
+          )
+        )
       ORDER BY
-        CASE status
-          WHEN 'open' THEN 0
-          WHEN 'investigating' THEN 1
-          WHEN 'fixing' THEN 2
-          WHEN 'verifying' THEN 3
-          ELSE 4
-        END,
-        CASE priority
-          WHEN 'critical' THEN 0
-          WHEN 'high' THEN 1
-          WHEN 'medium' THEN 2
-          ELSE 3
-        END,
+        CASE status WHEN 'fixing' THEN 0 WHEN 'investigating' THEN 1 WHEN 'verifying' THEN 2 ELSE 3 END,
         updated_at DESC
-      LIMIT 20
     `,
   );
 

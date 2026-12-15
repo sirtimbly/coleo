@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Vector3 } from 'three';
-import { ArmGrip } from './arm-grip';
+import { ArmGrip, approachAroundHead, deliverBelowHead, pickupOwners } from './arm-grip';
 import { GemPile } from './gem-pile';
 import type { GardenSceneArm, GardenSceneBug, GardenSceneTask, GardenVec3 } from '@/lib/api';
 
@@ -66,37 +66,43 @@ export function useWorkMotion(
   const pile = useMemo(() => new GemPile(), []);
   const view = useMemo(() => {
     const tips = arms.map(moving);
+    // The server orders arms by activity. Stable seats keep a heartbeat from
+    // moving a held gem to another side of the octopus.
+    const seats = new Map(
+      tips
+        .map((arm) => arm.id)
+        .sort()
+        .map((id, i) => [id, i]),
+    );
     const byId = new Map(tips.map((a) => [a.id, a]));
-    const carrying = new Map(tips.filter((a) => a.currentTaskId).map((a) => [a.currentTaskId, a]));
-    const pickups = new Map<string, MovingTask>();
+    const owners = pickupOwners(arms, tasks, bugs);
+    const pickups = new Map<string, MovingTask | MovingBug>();
     const gems = tasks.map(moving),
       crabs = bugs.map(moving);
     const rows = [...tasks, ...bugs].map((item, i) => {
       const task = i < tasks.length;
       const node = task ? gems[i] : crabs[i - tasks.length];
-      const assigned = task ? byId.get(tasks[i].assignedTo ?? '') : undefined;
-      const owner = task ? (carrying.get(item.id) ?? (!assigned?.currentTaskId ? assigned : undefined)) : undefined;
-      const held = owner && !pickups.has(owner.id) && ['claimed', 'in_progress', 'completing'].includes(item.status);
-      if (held) pickups.set(owner.id, gems[i]);
+      const owner = byId.get(owners.get(item.id) ?? '');
+      if (owner) pickups.set(owner.id, node);
       return {
         node,
         home: item.position,
-        owner: held ? owner : null,
+        owner,
         phase: item.position.x * 0.27 + item.position.z * 0.36,
       };
     });
     const completed = new Set(gems.filter((g) => g.status === 'completed').map((g) => g.id));
-    const gemsById = new Map(gems.map((gem) => [gem.id, gem]));
+    const workById = new Map(rows.map(({ node }) => [node.id, node]));
     return {
       arms: tips,
+      seats,
       byId,
       pickups,
       tasks: gems,
-      gemsById,
+      workById,
       bugs: crabs,
       rows,
       completed,
-      ids: new Set(rows.map((r) => r.node.id)),
     };
   }, [arms, tasks, bugs]);
   const previous = useRef<typeof view | null>(null);
@@ -107,7 +113,7 @@ export function useWorkMotion(
     if (previous.current !== view) {
       pile.retain(view.completed);
       for (const id of grips.current.keys()) if (!view.byId.has(id)) grips.current.delete(id);
-      for (const id of history.keys()) if (!view.ids.has(id)) history.delete(id);
+      for (const id of history.keys()) if (!view.workById.has(id)) history.delete(id);
       previous.current = view;
     }
     // Existing history starts settled. Newly finished work first travels from the arm
@@ -141,15 +147,16 @@ export function useWorkMotion(
       // task. Finish the current delivery before reaching for the next gem.
       if (grip.holding) {
         const id = grip.holding;
-        const gem = view.gemsById.get(id);
-        if (gem && !pile.stones.has(id)) {
+        const item = view.workById.get(id);
+        if (item && !pile.stones.has(id)) {
           const track = history.get(id);
           const returning =
             track &&
-            (track.status !== gem.status || track.changed > 0) &&
-            ['blocked', 'failed', 'cancelled', 'pending'].includes(gem.status);
-          if (gem.status === 'completed' || returning) {
-            grip.delivery = gem.position;
+            (track.status !== item.status || track.changed > 0) &&
+            ['blocked', 'failed', 'cancelled', 'pending', 'resolved', 'closed', 'open'].includes(item.status) &&
+            view.pickups.get(arm.id)?.id !== id;
+          if (item.status === 'completed' || returning) {
+            grip.delivery = item.position;
             continue;
           }
         }
@@ -157,14 +164,17 @@ export function useWorkMotion(
       p.copy(arms[i].position);
       p.y += bob;
       const pickup = view.pickups.get(arm.id);
-      if (pickup || arm.currentBugId) {
-        const phase = t * 1.58 + i * 2.4;
-        p.x += 1.34 * Math.sin(phase);
-        p.y += 0.76 * Math.sin(phase * 1.41);
-        p.z += 1.08 * Math.cos(phase);
-        if (pickup?.status === 'completing') p.y += 0.38;
+      if (pickup) {
+        const seat = view.seats.get(arm.id)!;
+        const phase = t * 0.95 + seat * 2.4;
+        const angle = (seat * Math.PI * 2) / arms.length + 0.18 + 0.055 * Math.sin(phase);
+        const radius = 11 + 0.64 * Math.cos(phase) + (seat % 2) * 1.5;
+        p.x = brain.x + Math.cos(angle) * radius;
+        p.z = brain.z + Math.sin(angle) * radius;
+        p.y = brain.y - 1.8 + bob + 0.42 * Math.sin(phase * 1.3);
+        if (pickup.status === 'completing') p.y += 0.38;
       }
-      grip.move(p, dt, !motion, pickup);
+      grip.move(p, brain, dt, !motion, pickup);
       p.copy(grip.tip);
     }
     const ease = motion === 0 ? 1 : 1 - Math.exp(-dt * 4.6);
@@ -180,7 +190,7 @@ export function useWorkMotion(
         track.status = status;
         track.changed = motion ? 1 : 0;
       }
-      track.changed = Math.max(0, track.changed - dt * 1.3);
+      track.changed = Math.max(0, track.changed - dt * (status === 'completed' ? 0.65 : 1.3));
       if (status === 'completed') {
         const stone = pile.stones.get(id);
         if (stone) {
@@ -191,8 +201,7 @@ export function useWorkMotion(
           node.size = 0.54;
         } else {
           const u = 1 - track.changed;
-          p.set(brain.x, bed + 6, brain.z).lerp(track.center, 1 - u * u * (3 - 2 * u));
-          p.y += Math.sin(Math.PI * u) * 1.45;
+          deliverBelowHead(p, track.center, brain, bed + 6, u);
           node.size = 1 - 0.46 * u;
           node.spin = (1 - u) * 0.5;
           node.roll = 0;
@@ -204,10 +213,10 @@ export function useWorkMotion(
       if (tip) {
         track.center.copy(tip);
       } else {
-        track.center.lerp(home, ease);
+        approachAroundHead(track.center, home, brain, ease);
       }
       p.copy(track.center);
-      if (!tip) p.y += 0.29 * pulse;
+      if (!owner) p.y += 0.29 * pulse;
       node.size = 1;
       node.roll = 0.08 * pulse;
       node.spin = 0.18 * Math.cos(wave);
@@ -231,7 +240,7 @@ export function useWorkMotion(
         case 'completing':
           node.spin = t * 0.4 + phase;
           node.size = 1.26 + 0.16 * Math.sin(t * 6);
-          if (!tip) p.y += 0.38;
+          if (!owner) p.y += 0.38;
           break;
         case 'blocked':
           node.spin = 0;
@@ -247,19 +256,19 @@ export function useWorkMotion(
           p.y -= 0.85;
           break;
         case 'open':
-          p.x += 0.56 * Math.sin(wave * 2);
+          if (!owner) p.x += 0.56 * Math.sin(wave * 2);
           node.roll = 0.13 * Math.sin(wave * 5);
           break;
         case 'investigating':
           node.spin = 0.86 * Math.sin(wave * 1.5);
-          p.x += 0.9 * pulse;
+          if (!owner) p.x += 0.9 * pulse;
           break;
         case 'fixing':
-          p.y += 0.68 * Math.abs(Math.sin(4 * t + phase));
+          if (!owner) p.y += 0.68 * Math.abs(Math.sin(4 * t + phase));
           node.roll = 0.24 * Math.sin(8 * t);
           break;
         case 'verifying':
-          p.y += 0.59 * Math.cos(wave * 2);
+          if (!owner) p.y += 0.59 * Math.cos(wave * 2);
           node.size = 1 + 0.17 * Math.sin(wave * 3);
           break;
         case 'resolved':
