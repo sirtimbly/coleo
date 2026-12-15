@@ -5,6 +5,12 @@ setup. Use `--interactive --name ada` to prefill a field or `--no-input` to skip
 Flag-driven invocations, redirected input/output and `--json` stay noninteractive by default.
 Explicit `--interactive` needs a terminal and human-readable output.
 
+When prompted, choose a provider and model to browse the selected arm host's live
+catalog. Enter a number to select, type part of a name or ID to filter, or use `>`
+and `<` to page through results. `/` clears the filter. Decline the picker to keep
+the existing profile, template or server defaults. With `--interactive --provider ID`
+you go straight to that provider's models.
+
 ## Architecture
 
 1. **API contract.** `server/src/api/arm-requests.ts` defines Zod request shapes used for

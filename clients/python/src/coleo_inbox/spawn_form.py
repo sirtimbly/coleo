@@ -4,20 +4,23 @@ from importlib.resources import files
 
 from rich.text import Text
 
+from .api import ApiError
 from .cli_forms import Field, Form
 from .presentation import clean
-from .remote_common import records
+from .remote_common import encoded, records
 from .remote_names import name
 
 SCHEMA = json.loads(files(__package__).joinpath("spawn-inputs.json").read_text())
+PROVIDER = Field("provider", "Provider")
+MODEL = Field("model", "Model")
 FIELDS = (
     Field("name", "Arm name", short="-n"),
     Field("template", "Arm template"),
     Field("agentId", "Arm host", "agent_id", "--agent"),
     Field("harness", "Harness"),
     Field("workdir", "Working directory on the arm host", short="-w"),
-    Field("provider", "Provider"),
-    Field("model", "Model"),
+    PROVIDER,
+    MODEL,
     Field("initialPrompt", "Initial task", "prompt", "-p"),
 )
 
@@ -25,6 +28,61 @@ FIELDS = (
 def spawn_flags(parser):
     for field in FIELDS:
         field.add_flag(parser, SCHEMA)
+
+
+def catalog_choices(items):
+    choices = []
+    for item in items:
+        identifier = item["id"]
+        label = item.get("name") or identifier
+        choices.append((identifier, label if label == identifier else f"{label} · {identifier}"))
+    return choices
+
+
+async def choose_model(api, form, options, defaults):
+    if options.provider and options.model:
+        return
+    if not options.provider and not options.model:
+        pair = " / ".join(defaults.get(k) or "default" for k in ("provider", "model"))
+        form.console.print(Text(f"Provider / model: {clean(pair)}"))
+        if not form.confirm("Choose a provider and model from this host?"):
+            return
+
+    form.console.print("Loading providers and models from the arm host…", style="dim")
+    try:
+        catalog = await api.request(f"/api/opencode/agents/{encoded(options.agent_id)}/providers")
+        providers = records(catalog, "providers")
+    except ApiError as exc:
+        if exc.status not in (409, 502, 503, 504):
+            raise
+        form.console.print(Text(f"Host catalog unavailable: {clean(exc)}. Enter IDs manually.", style="yellow"))
+        for field in (PROVIDER, MODEL):
+            if not getattr(options, field.dest):
+                hint = defaults.get(field.key) or "server default"
+                setattr(options, field.dest, form.ask(field, hint=hint))
+        return
+
+    available = {}
+    for provider in providers:
+        if provider.get("connected") is False or not provider.get("id"):
+            continue
+        models = [m for m in records(provider, "models") if m.get("id")]
+        if options.model:
+            models = [m for m in models if m["id"] == options.model]
+        if models:
+            available[provider["id"]] = {**provider, "models": models}
+    if options.provider and options.provider not in available:
+        raise ValueError(f"No enabled models for provider {options.provider} on this arm host")
+    if not available:
+        if options.model:
+            raise ValueError(f"No connected provider offers {options.model} on this arm host")
+        raise ValueError("No models available. Connect a provider on this arm host or choose another host.")
+    if not options.provider:
+        options.provider = form.pick(PROVIDER, catalog_choices(available.values()), defaults.get("provider"))
+    if not options.model:
+        models = available[options.provider]["models"]
+        preferred = defaults.get("model") if options.provider == defaults.get("provider") else None
+        options.model = form.pick(MODEL, catalog_choices(models), preferred)
 
 
 async def fill_spawn(api, console, options, arms):
@@ -42,7 +100,6 @@ async def fill_spawn(api, console, options, arms):
 
     existing = None
     defaults = {}
-    customize = bool(options.provider or options.model)
     for field in FIELDS:
         key = field.key
         value = getattr(options, field.dest)
@@ -75,13 +132,12 @@ async def fill_spawn(api, console, options, arms):
         elif key == "harness":
             if not value and not defaults.get(key) and len(supported) > 1:
                 value = form.ask(field, choices=[(h, h) for h in supported])
+        elif key == "provider":
+            await choose_model(api, form, options, defaults)
+            continue
+        elif key == "model":
+            continue
         elif value is None:
-            if key == "provider" and not customize:
-                pair = " / ".join(defaults.get(k) or "default" for k in ("provider", "model"))
-                console.print(Text(f"Provider / model: {clean(pair)}"))
-                customize = form.confirm("Override provider or model?")
-            if key in ("provider", "model") and not customize:
-                continue
             hint = "optional" if key == "initialPrompt" else defaults.get(key) or "server default"
             value = form.ask(field, hint=hint)
         setattr(options, field.dest, value)

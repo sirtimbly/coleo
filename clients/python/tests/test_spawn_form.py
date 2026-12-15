@@ -14,7 +14,7 @@ class Terminal(io.StringIO):
         return True
 
 
-async def run(monkeypatch, answers, *flags, agents=None, arms=None):
+async def run(monkeypatch, answers, *flags, agents=None, arms=None, catalog=None):
     monkeypatch.setattr(sys, "stdin", Terminal(answers))
     output = Terminal()
     writes = []
@@ -31,6 +31,8 @@ async def run(monkeypatch, answers, *flags, agents=None, arms=None):
 
     def handle(request):
         if request.method == "GET":
+            if catalog is not None and request.url.path == "/api/opencode/agents/worker/providers":
+                return catalog
             return httpx.Response(200, json=data[request.url.path])
         writes.append((request.url.path, json.loads(request.content)))
         return httpx.Response(200, json={"ok": True})
@@ -63,10 +65,45 @@ async def test_cancel_before_writes(monkeypatch, answers, status):
 
 async def test_existing_profile_skips_create_and_preserves_flags(monkeypatch):
     code, text, writes = await run(monkeypatch, "\ny\np\nm\n\ny\n", "--interactive", "--name", "ada",
-                                   "--workdir", "/project", arms=[{"id": "ada", "status": "stopped"}])
-    assert code == 0 and "Arm template" not in text
+                                   "--workdir", "/project", arms=[{"id": "ada", "status": "stopped"}],
+                                   catalog=httpx.Response(409, json={"error": "Update host"}))
+    assert code == 0 and "Arm template" not in text and "Enter IDs manually" in text
     assert len(writes) == 1 and writes[0][0] == "/api/arms/ada/spawn"
     assert writes[0][1]["workdir"] == "/project" and writes[0][1]["model"] == "m"
+
+
+def host_catalog():
+    return httpx.Response(200, json={"providers": [
+        {"id": "offline", "connected": False, "models": [{"id": "disabled"}]},
+        {"id": "acme", "name": "Acme Labs", "models": [{"id": "acme-only"}]},
+        {"id": "other", "name": "Other AI", "connected": True,
+         "models": [{"id": f"model-{i}", "name": f"Model {i}"} for i in range(25)]},
+    ]})
+
+
+async def test_host_picker_searches_only_selected_provider_and_sends_ids(monkeypatch):
+    code, text, writes = await run(monkeypatch, "ada\n2\n\n\ny\n2\nmodel-24\n1\n\ny\n", catalog=host_catalog())
+    assert code == 0 and "Acme Labs" in text and "Other AI" in text and "Model 24" in text
+    assert "offline" not in text and "acme-only" not in text
+    assert len(writes) == 2
+    for _, body in writes:
+        assert body["provider"] == "other" and body["model"] == "model-24"
+
+
+@pytest.mark.parametrize("flags, selection, expected", [
+    (["--provider", "other"], ">\n2\n", "model-13"),
+    (["--model", "model-3"], "1\n", "model-3"),
+])
+async def test_partial_flags_constrain_picker(monkeypatch, flags, selection, expected):
+    code, text, writes = await run(monkeypatch, "\n\n\n" + selection + "\ny\n", "--interactive", "--name", "ada",
+                                   *flags, catalog=host_catalog())
+    assert code == 0 and "Acme Labs" not in text
+    assert writes[0][1]["provider"] == "other" and writes[0][1]["model"] == expected
+
+
+async def test_no_enabled_models_stops_before_create(monkeypatch):
+    with pytest.raises(ValueError, match="No models available"):
+        await run(monkeypatch, "ada\n\n\n\ny\n", catalog=httpx.Response(200, json={"providers": []}))
 
 
 async def test_no_compatible_host(monkeypatch):

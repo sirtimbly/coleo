@@ -71,3 +71,34 @@ class Form:
 
     def confirm(self, label, default=False):
         return Confirm.ask(label, default=default, console=self.console)
+
+    def pick(self, field, choices, preferred=None):
+        """Pick a wire ID from a searchable list without dumping a large catalog."""
+        choices = sorted(choices, key=lambda choice: choice[0] != preferred)
+        matches = choices
+        start, size = 0, 12
+        while True:
+            page = matches[start:start + size]
+            self.console.print(Text(f"{field.label} · {start + 1}–{start + len(page)} of {len(matches)}", style="bold"))
+            for i, (_, title) in enumerate(page, 1):
+                self.console.print(Text(f"  {i}. {clean(title)}"))
+            hint = "Number or search text · / resets"
+            if len(matches) > size:
+                hint += " · > next · < previous"
+            answer = Prompt.ask(hint, default="1", console=self.console).strip()
+            if answer in (">", "<"):
+                offset = start + (size if answer == ">" else -size)
+                if 0 <= offset < len(matches):
+                    start = offset
+                continue
+            if answer.isdecimal():
+                if answer in {str(i) for i in range(1, len(page) + 1)}:
+                    return page[int(answer) - 1][0]
+                self.console.print("Choose a number from the displayed list.", style="yellow")
+                continue
+            query = answer.removeprefix("/").casefold()
+            filtered = [item for item in choices if query in item[1].casefold()]
+            if filtered:
+                matches, start = filtered, 0
+            else:
+                self.console.print("No matches. Try another name or ID.", style="yellow")
