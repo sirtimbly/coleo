@@ -32,6 +32,7 @@ import { estimateLaunchCost, subscriptionRates } from "../subscription-cost";
 import { readArmTaskEfficiency } from "../arm-task-efficiency";
 import { resolveApiUrl, resolveNatsUrl } from "../../network-config";
 import type { TaskAttachment } from "../../types";
+import type { CreateArmRequest, SpawnArmRequest } from "../arm-requests";
 
 interface ArmsContext {
   Variables: {
@@ -575,7 +576,6 @@ function logActivity(_db: Database, actor: string, action: string, target?: stri
 export interface ArmProfile {
   id: string;
   name: string;
-  domain: string;
   harness: string;
   status: "idle" | "busy" | "paused" | "planning_blocked" | "error" | "stopped" | "starting" | "running";
   contextBudget: number;
@@ -628,7 +628,6 @@ function parseArmConfig(config: string | null | undefined): Record<string, unkno
 
 export interface ArmTemplate {
   name: string;
-  domain: string;
   harness: string;
   contextBudget: number;
   provider?: string;
@@ -643,7 +642,6 @@ export interface ArmTemplateSummary {
   filename: string;
   name: string;
   description: string;
-  domain: string;
   harness: string;
   contextBudget: number;
   provider?: string;
@@ -810,7 +808,7 @@ async function listTemplateFileCandidates(): Promise<TemplateFileCandidate[]> {
 }
 
 function extractTemplateDescription(template: ArmTemplate): string {
-  return template.personality || `${template.domain} specialist`;
+  return template.personality || template.harness;
 }
 
 function getNestedRecord(
@@ -824,7 +822,6 @@ function getNestedRecord(
 function parseArmTemplateYaml(content: string): ArmTemplate {
   const result: ArmTemplate = {
     name: "",
-    domain: "general",
     harness: "opencode-api",
     contextBudget: 300000,
     config: {},
@@ -845,7 +842,6 @@ function parseArmTemplateYaml(content: string): ArmTemplate {
   const config = getNestedRecord(parsed.config);
 
   const name = (arm?.name ?? parsed.name) as string | undefined;
-  const domain = (arm?.domain ?? parsed.domain) as string | undefined;
   const harness = (arm?.harness ?? parsed.harness) as string | undefined;
   const provider = (model?.provider ?? parsed.provider) as string | undefined;
   const modelName = (model?.model ?? parsed.model) as string | undefined;
@@ -857,7 +853,6 @@ function parseArmTemplateYaml(content: string): ArmTemplate {
   const core = (convictions?.core ?? parsed.core) as string[] | undefined;
 
   if (name) result.name = name;
-  if (domain) result.domain = domain;
   if (harness) result.harness = harness;
   if (provider) result.provider = provider;
   if (modelName) result.model = modelName;
@@ -915,7 +910,6 @@ export async function loadArmTemplate(name: string): Promise<ArmTemplate | null>
 function parseArmTemplate(content: string): ArmTemplate {
   const result: ArmTemplate = {
     name: "",
-    domain: "general",
     harness: "opencode-api",
     contextBudget: 300000,
     config: {},
@@ -930,7 +924,6 @@ function parseArmTemplate(content: string): ArmTemplate {
     const convictions = parsed.convictions as Record<string, unknown> | undefined;
 
     const name = (arm?.name ?? parsed.name) as string | undefined;
-    const domain = (arm?.domain ?? parsed.domain) as string | undefined;
     const harness = (arm?.harness ?? parsed.harness) as string | undefined;
     const provider = (model?.provider ?? parsed.provider) as string | undefined;
     const modelName = (model?.model ?? parsed.model) as string | undefined;
@@ -939,7 +932,6 @@ function parseArmTemplate(content: string): ArmTemplate {
     const core = (convictions?.core ?? parsed.core) as string[] | undefined;
 
     if (name) result.name = name;
-    if (domain) result.domain = domain;
     if (harness) result.harness = harness;
     if (typeof budget === "number") result.contextBudget = budget;
     if (traits) result.personality = traits;
@@ -949,7 +941,6 @@ function parseArmTemplate(content: string): ArmTemplate {
     } catch {}
 
   const nameMatch = content.match(/name\s*=\s*["']([^"']*)["']/);
-  const domainMatch = content.match(/domain\s*=\s*["']([^"']*)["']/);
   const harnessMatch = content.match(/harness\s*=\s*["']([^"']*)["']/);
   const budgetMatch = content.match(/budget\s*=\s*(\d+)/);
   const traitsMatch = content.match(/traits\s*=\s*["']([^"']*)["']/);
@@ -958,7 +949,6 @@ function parseArmTemplate(content: string): ArmTemplate {
   const modelMatch = content.match(/model\s*=\s*["']([^"']*)["']/);
 
   if (!result.name && nameMatch?.[1]) result.name = nameMatch[1];
-  if (result.domain === "general" && domainMatch?.[1]) result.domain = domainMatch[1];
   if (result.harness === "opencode-api" && harnessMatch?.[1]) result.harness = harnessMatch[1];
   if (result.contextBudget === 300000 && budgetMatch?.[1]) {
     result.contextBudget = parseInt(budgetMatch[1], 10);
@@ -995,7 +985,6 @@ export async function listArmTemplateSummaries(): Promise<ArmTemplateSummary[]> 
           filename: candidate.filename,
           name: parsed.name || candidate.id,
           description: extractTemplateDescription(parsed),
-          domain: parsed.domain,
           harness: parsed.harness,
           contextBudget: parsed.contextBudget,
           provider: parsed.provider,
@@ -1204,7 +1193,7 @@ export function createArmsRoutes() {
     try {
       const rows = db.query(`
         SELECT
-          id, name, domain, harness, status, planning_blocked as planningBlocked,
+          id, name, harness, status, planning_blocked as planningBlocked,
           context_budget as contextBudget,
           current_context_used as currentContextUsed,
           created_at as createdAt,
@@ -1288,7 +1277,7 @@ export function createArmsRoutes() {
 
     const row = db.query(`
       SELECT 
-        id, name, domain, harness, status, planning_blocked as planningBlocked,
+        id, name, harness, status, planning_blocked as planningBlocked,
         context_budget as contextBudget,
         current_context_used as currentContextUsed,
         created_at as createdAt,
@@ -1325,17 +1314,7 @@ export function createArmsRoutes() {
    */
   app.post("/", async (c) => {
     const db = c.get("db");
-    const body = await c.req.json<{
-      name: string;
-      template?: string;
-      domain?: string;
-      harness?: string;
-      provider?: string;
-      model?: string;
-      workdir?: string;
-      contextBudget?: number;
-      config?: Record<string, unknown>;
-    }>();
+    const body = await c.req.json<CreateArmRequest>();
 
     if (!body.name) {
       throw HttpError.badRequest("name is required");
@@ -1363,7 +1342,6 @@ export function createArmsRoutes() {
     const provider = body.provider || template?.provider || defaults.provider;
     const model = body.model || template?.model || defaults.model;
     const contextBudget = body.contextBudget || template?.contextBudget || defaults.contextBudget;
-    const domain = body.domain || template?.domain || "general";
 
     db.run(`
       INSERT INTO arms (id, name, domain, harness, status, context_budget, current_context_used, created_at, updated_at, pid, provider, model, workdir, config)
@@ -1371,7 +1349,7 @@ export function createArmsRoutes() {
     `, [
       id,
       body.name,
-      domain,
+      "general", // Legacy NOT NULL column; not part of the arm contract.
       harness,
       "starting",
       contextBudget,
@@ -1386,12 +1364,11 @@ export function createArmsRoutes() {
     ]);
 
     // Log activity
-    logActivity(db, body.name, "registered", undefined, { domain, harness, provider, model });
+    logActivity(db, body.name, "registered", undefined, { harness, provider, model });
 
     const arm = {
       id,
       name: body.name,
-      domain,
       harness,
       status: "starting" as const,
       contextBudget,
@@ -1447,10 +1424,6 @@ export function createArmsRoutes() {
     if (body.name !== undefined) {
       updates.push("name = ?");
       values.push(body.name);
-    }
-    if (body.domain !== undefined) {
-      updates.push("domain = ?");
-      values.push(body.domain);
     }
     if (body.harness !== undefined) {
       requireSupportedHarness(body.harness);
@@ -1578,7 +1551,7 @@ export function createArmsRoutes() {
     // Fetch updated arm
     const row = db.query(`
       SELECT
-        id, name, domain, harness, status, planning_blocked as planningBlocked,
+        id, name, harness, status, planning_blocked as planningBlocked,
         context_budget as contextBudget,
         current_context_used as currentContextUsed,
         created_at as createdAt,
@@ -1647,7 +1620,7 @@ export function createArmsRoutes() {
     console.info(`[arms-api] Recovery requested for stuck arm ${id} at ${recoveryRequestedAt}`);
 
     const row = db.query(`
-      SELECT id, name, domain, harness, status, planning_blocked as planningBlocked,
+      SELECT id, name, harness, status, planning_blocked as planningBlocked,
         context_budget as contextBudget, current_context_used as currentContextUsed,
         created_at as createdAt, updated_at as updatedAt, last_activity_at as lastActivityAt,
         last_heartbeat as lastHeartbeat, last_output_at as lastOutputAt,
@@ -1692,28 +1665,14 @@ export function createArmsRoutes() {
   app.post("/:id/spawn", async (c) => {
     const db = c.get("db");
     const id = c.req.param("id");
-    const body = await c.req.json<{
-      name?: string;
-      domain?: string;
-      template?: string;
-      workdir?: string;
-      provider?: string;
-      model?: string;
-      initialPrompt?: string;
-      harness?: string;
-      preferAgent?: boolean;
-      agentId?: string;
-      recover?: boolean;
-      allowLocalFallback?: boolean;
-    }>();
+    const body = await c.req.json<SpawnArmRequest>();
 
     if (body.harness !== undefined) requireSupportedHarness(body.harness);
 
     // Check if arm exists (include runtime metadata for recovery)
-    let row = db.query("SELECT id, name, domain, harness, status, provider, model, port, pid, session_id, agent_id, host, context_budget, workdir, last_activity_at, last_heartbeat, last_output_at, current_task_id, current_task_subject, config FROM arms WHERE id = ?").get(id) as {
+    let row = db.query("SELECT id, name, harness, status, provider, model, port, pid, session_id, agent_id, host, context_budget, workdir, last_activity_at, last_heartbeat, last_output_at, current_task_id, current_task_subject, config FROM arms WHERE id = ?").get(id) as {
       id: string;
       name: string;
-      domain: string;
       harness: string;
       status: string;
       provider: string | null;
@@ -1757,7 +1716,6 @@ export function createArmsRoutes() {
       const model = body.model || template?.model || defaults.model;
       const contextBudget = template?.contextBudget || defaults.contextBudget;
       const armName = body.name?.trim() || id;
-      const armDomain = body.domain?.trim() || template?.domain || "general";
 
       try {
         // Create the arm record
@@ -1767,7 +1725,7 @@ export function createArmsRoutes() {
         `, [
           id,
           armName,
-          armDomain,
+          "general", // Legacy NOT NULL column.
           harness,
           "starting",
           contextBudget,
@@ -1783,7 +1741,6 @@ export function createArmsRoutes() {
 
         // Log activity
         logActivity(db, id, "registered", undefined, {
-          domain: armDomain,
           harness,
           provider,
           model,
@@ -1791,7 +1748,7 @@ export function createArmsRoutes() {
         console.log(`[spawn] Created arm record for ${id}`);
 
         // Fetch the newly created arm
-        row = db.query("SELECT id, name, domain, harness, status, provider, model, port, pid, session_id, agent_id, host, context_budget, workdir, last_activity_at, last_heartbeat, last_output_at, current_task_id, current_task_subject, config FROM arms WHERE id = ?").get(id) as typeof row;
+        row = db.query("SELECT id, name, harness, status, provider, model, port, pid, session_id, agent_id, host, context_budget, workdir, last_activity_at, last_heartbeat, last_output_at, current_task_id, current_task_subject, config FROM arms WHERE id = ?").get(id) as typeof row;
 
         if (!row) {
           throw new Error(`Failed to fetch newly created arm record for ${id}`);
@@ -2139,7 +2096,6 @@ export function createArmsRoutes() {
         ]);
         const response = await armClient.spawnArm(agentId, id, {
           name: row.name,
-          domain: row.domain,
           harness: row.harness,
           provider,
           model,
@@ -2343,11 +2299,10 @@ export function createArmsRoutes() {
     }));
 
     const row = db.query(
-      "SELECT id, name, domain, harness, status, provider, model, port, pid, session_id, agent_id, host, context_budget, workdir, last_activity_at, last_heartbeat, last_output_at, current_task_id, current_task_subject, config FROM arms WHERE id = ?",
+      "SELECT id, name, harness, status, provider, model, port, pid, session_id, agent_id, host, context_budget, workdir, last_activity_at, last_heartbeat, last_output_at, current_task_id, current_task_subject, config FROM arms WHERE id = ?",
     ).get(id) as {
       id: string;
       name: string;
-      domain: string;
       harness: string;
       status: string;
       provider: string | null;
@@ -2515,7 +2470,6 @@ export function createArmsRoutes() {
           const agent = armClient.getAgent(restartAgentId);
           const response = await armClient.spawnArm(restartAgentId, id, {
             name: row.name,
-            domain: row.domain,
             harness: row.harness,
             provider,
             model,
@@ -3882,7 +3836,6 @@ export function createArmsRoutes() {
 interface ArmRow {
   id: string;
   name: string;
-  domain: string;
   harness: string;
   status: string;
   planningBlocked: number;

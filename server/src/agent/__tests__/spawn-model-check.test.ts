@@ -15,7 +15,7 @@ it("rejects an unavailable model before starting or registering an Arm", async (
       managedArms: Map<string, unknown>;
     };
     const response = await internals.handleCommand({
-      type: "spawn", requestId: "check", armId: "new-arm", name: "New Arm", domain: "general",
+      type: "spawn", requestId: "check", armId: "new-arm", name: "New Arm",
       harness: "opencode-api", provider: "openai", model: "unavailable-model",
     });
     expect(response.success).toBe(false);
@@ -26,7 +26,7 @@ it("rejects an unavailable model before starting or registering an Arm", async (
     expect(internals.managedArms.size).toBe(0);
     // A failed validation releases the reservation so changing the model can retry.
     await internals.handleCommand({
-      type: "spawn", requestId: "retry", armId: "new-arm", name: "New Arm", domain: "general",
+      type: "spawn", requestId: "retry", armId: "new-arm", name: "New Arm",
       harness: "opencode-api", provider: "openai", model: "another-model",
     });
     expect(check).toHaveBeenCalledTimes(2);
@@ -43,7 +43,7 @@ it("reserves the Arm name while a model check is pending", async () => {
   try {
     const agent = new ArmAgent({ agentId: "host", natsUrl: "nats://localhost:4222", coleoDir: "/tmp" });
     const internals = agent as unknown as { handleCommand(command: AgentCommand): Promise<CommandResponse> };
-    const command = { type: "spawn", requestId: "one", armId: "new-arm", name: "New Arm", domain: "general", harness: "opencode-api", provider: "openai", model: "model" } as const;
+    const command = { type: "spawn", requestId: "one", armId: "new-arm", name: "New Arm", harness: "opencode-api", provider: "openai", model: "model" } as const;
     const first = internals.handleCommand(command);
     const duplicate = await internals.handleCommand({ ...command, requestId: "two" });
     expect(duplicate.success).toBe(false);

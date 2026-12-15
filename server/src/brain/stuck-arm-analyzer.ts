@@ -54,7 +54,6 @@ export class StuckArmAnalyzer {
 	 */
 	async analyze(
 		armName: string,
-		armDomain: string,
 		recentOutput: string,
 		currentTask?: string,
 	): Promise<StuckAnalysis> {
@@ -74,7 +73,6 @@ export class StuckArmAnalyzer {
 			"stuck-analyzer-system-prompt.jinja",
 			{
 				arm_name: armName,
-				arm_domain: armDomain,
 				current_task: currentTask || "unknown",
 			},
 		);

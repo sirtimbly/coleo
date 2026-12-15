@@ -325,7 +325,6 @@ export function registerArmCommands(program: Command): void {
     .option("--watch", "Watch the arm's conversation in real-time after spawning")
     .action(async (options) => {
       const coleoDir = getColeoDir();
-      const armDomain = "general";
       const subcommandArgs = getSubcommandArgs(["arm", "spawn"]);
       const interactive = subcommandArgs.length === 0;
 
@@ -395,8 +394,6 @@ export function registerArmCommands(program: Command): void {
         };
         if (armTemplate) {
           createPayload.template = armTemplate;
-        } else {
-          createPayload.domain = armDomain;
         }
         if (options.harness || !armTemplate) {
           createPayload.harness = harnessType;
@@ -1095,7 +1092,6 @@ export function registerArmCommands(program: Command): void {
         arm: {
           status: string;
           harness: string;
-          domain?: string;
           provider?: string;
           model?: string;
           host?: string;
@@ -1136,7 +1132,6 @@ export function registerArmCommands(program: Command): void {
       console.log("=".repeat(50));
       console.log(`  Database status: ${armData.arm.status}`);
       console.log(`  Harness: ${armData.arm.harness || "unknown"}`);
-      if (armData.arm.domain) console.log(`  Domain: ${armData.arm.domain}`);
       if (armData.arm.provider || armData.arm.model) {
         console.log(`  Model: ${armData.arm.provider ? armData.arm.provider + "/" : ""}${armData.arm.model || "default"}`);
       }

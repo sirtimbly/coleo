@@ -34,7 +34,6 @@ export function armMatchesSearch(arm: Arm, searchText: string): boolean {
 	return [
 		arm.name,
 		arm.id,
-		arm.domain,
 		arm.status,
 		arm.harness,
 		arm.provider,

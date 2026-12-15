@@ -69,7 +69,7 @@ export class BrainTemplateManager {
    * Load and render the mail processor system prompt template
    */
   async loadMailProcessorSystemPrompt(context: {
-    availableArms: Array<{ name: string; domain: string; status: string }>;
+    availableArms: Array<{ name: string; status: string }>;
     pendingTasks: number;
     recentActivity: string[];
   }): Promise<string> {
@@ -87,13 +87,11 @@ export class BrainTemplateManager {
    */
   async loadArmOutputProcessorSystemPrompt(context: {
     armName: string;
-    armDomain: string;
     pendingTasks: number;
     taskSnapshot: string;
   }): Promise<string> {
     return this.renderTemplate("arm-output-processor-system-prompt.jinja", {
       arm_name: context.armName,
-      arm_domain: context.armDomain,
       pending_tasks: context.pendingTasks,
       task_snapshot: context.taskSnapshot,
     });

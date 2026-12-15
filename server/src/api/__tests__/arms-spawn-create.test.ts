@@ -7,6 +7,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 
 import { createArmsRoutes } from "../routes/arms";
+import { ensureDefaultArmTemplates } from "../../config/default-arm-templates";
 import * as serverModule from "../server";
 
 function restoreEnv(name: string, value: string | undefined): void {
@@ -305,7 +306,25 @@ describe("arms spawn route auto-creation", () => {
     });
   });
 
-  it("creates a missing arm record with provided name and domain before agent spawn", async () => {
+  it("applies the shipped context budget while inheriting the configured model", async () => {
+    await ensureDefaultArmTemplates(tempDir);
+    const create = async (name: string, template?: string) => {
+      const response = await app.request("http://coleo.test/api/arms", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, template }),
+      });
+      expect(response.status).toBe(201);
+      return (await response.json() as { arm: { provider?: string; model?: string; contextBudget: number } }).arm;
+    };
+    const baseline = await create("baseline");
+    const compact = await create("example", "compact");
+    expect(compact.contextBudget).toBe(64000);
+    expect(compact.provider).toBe(baseline.provider);
+    expect(compact.model).toBe(baseline.model);
+  });
+
+  it("creates a missing arm from a template while ignoring legacy domains", async () => {
     await mkdir(join(tempDir, ".local", "share", "opencode"), { recursive: true });
     await writeFile(
       join(tempDir, ".local", "share", "opencode", "auth.json"),
@@ -361,7 +380,6 @@ describe("arms spawn route auto-creation", () => {
         harness: string;
         provider?: string;
         model?: string;
-        domain: string;
       }>;
     };
 
@@ -372,8 +390,8 @@ describe("arms spawn route auto-creation", () => {
       harness: "opencode-api",
       provider: "opencode",
       model: "gpt-5.1-codex-mini",
-      domain: "design",
     });
+    expect(templatesBody.templates[0]).not.toHaveProperty("domain");
 
     const response = await app.request("http://coleo.test/api/arms/remote-builder/spawn", {
       method: "POST",
@@ -381,6 +399,7 @@ describe("arms spawn route auto-creation", () => {
       body: JSON.stringify({
         name: "Remote Builder",
         template: "frontend-review",
+        domain: "ignored",
         preferAgent: true,
       }),
     });
@@ -403,7 +422,7 @@ describe("arms spawn route auto-creation", () => {
     expect(created).not.toBeNull();
     expect(created?.id).toBe("remote-builder");
     expect(created?.name).toBe("Remote Builder");
-    expect(created?.domain).toBe("design");
+    expect(created?.domain).toBe("general");
     expect(created?.harness).toBe("opencode-api");
     expect(created?.provider).toBe("opencode");
     expect(created?.model).toBe("gpt-5.1-codex-mini");

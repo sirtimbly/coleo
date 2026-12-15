@@ -123,7 +123,7 @@ describe("mounted API server routes", () => {
     expect(serviceStatusSpy).toHaveBeenCalledWith("indexer");
   });
 
-  it("lists mounted arm records through /api/arms", async () => {
+  it("lists mounted arm records through /api/arms without exposing legacy domains", async () => {
     const now = new Date().toISOString();
     db.run(
       `INSERT INTO arms (
@@ -151,7 +151,7 @@ describe("mounted API server routes", () => {
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-      arms: Array<{ id: string; name: string; status: string; domain: string }>;
+      arms: Array<{ id: string; name: string; status: string; harness: string }>;
     };
 
     expect(body.arms).toEqual([
@@ -159,9 +159,10 @@ describe("mounted API server routes", () => {
         id: "arm-ui",
         name: "UI Arm",
         status: "busy",
-        domain: "design",
+        harness: "opencode-api",
       }),
     ]);
+    expect(body.arms[0]).not.toHaveProperty("domain");
   });
 
   it("returns the live fallback payload from the mounted activity route when JetStream is unavailable", async () => {

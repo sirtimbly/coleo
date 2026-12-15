@@ -27,7 +27,6 @@ interface ArmOption {
   id: string;
   name: string;
   status: Arm['status'];
-  domain: string;
 }
 
 export function MessageComposer({ onClose, initialArmId, replyTo }: MessageComposerProps) {
@@ -81,7 +80,6 @@ export function MessageComposer({ onClose, initialArmId, replyTo }: MessageCompo
           id: arm.id,
           name: arm.name,
           status: arm.status,
-          domain: arm.domain,
         }));
         setArms(armOptions);
 

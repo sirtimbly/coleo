@@ -66,7 +66,6 @@ export async function createArmState(options: SpawnOptions, pid?: number): Promi
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         status = excluded.status,
-        domain = excluded.domain,
         pid = excluded.pid,
         provider = excluded.provider,
         model = excluded.model,
@@ -74,7 +73,7 @@ export async function createArmState(options: SpawnOptions, pid?: number): Promi
     `, [
       arm.id,
       arm.name,
-      options.domain || "general",
+      "general", // Legacy NOT NULL column.
       arm.agent,
       arm.status,
       300000,

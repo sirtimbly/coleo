@@ -52,7 +52,7 @@ test('spawn records ownership and same-host restart recovers only that live arm'
   try {
     const original = new ArmAgent(options) as unknown as { handleCommand(command: AgentCommand): Promise<CommandResponse> };
     const result = await original.handleCommand({ type: 'spawn', requestId: 'fixture', armId: 'owned-arm',
-      name: 'Owned', domain: 'test', harness: 'opencode-api' });
+      name: 'Owned', harness: 'opencode-api' });
     expect(result.success).toBe(true);
     expect((await loadOwnedArms(owner))[0]?.pid).toBe(child.pid);
     const unrelated = new ArmAgent({ ...options, agentId: 'unrelated-host' }) as unknown as { recoverExistingArms(): Promise<void> };

@@ -17,7 +17,7 @@ describe("supported arm harnesses", () => {
         managedArms: Map<string, unknown>;
       };
       const response = await internals.handleCommand({
-        type: "spawn", requestId: "unsupported", armId: "legacy", name: "Legacy", domain: "general", harness,
+        type: "spawn", requestId: "unsupported", armId: "legacy", name: "Legacy", harness,
       });
       expect(response.success).toBe(false);
       expect(response.error).toContain("opencode-api");

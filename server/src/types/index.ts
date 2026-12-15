@@ -548,7 +548,6 @@ export const DEFAULT_CONFIG: ColeoConfig = {
 export interface ArmConfig {
   arm: {
     name: string;
-    domain: string;
     harness: string;
   };
   context?: {
@@ -591,7 +590,6 @@ export interface Bug {
 export interface ArmConfigSummary {
   filename: string;
   name: string;
-  domain: string;
   harness: string;
   budget?: number;
 }

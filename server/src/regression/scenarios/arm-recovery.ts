@@ -22,7 +22,6 @@ export const armRecoveryScenario: TestScenario = {
       ctx.log("Spawning initial arm...");
       const armInfo = await spawnArm(ctx, "recovery-test-arm", {
         harness: "opencode-api",
-        domain: "testing"
       });
       
       const armId = armInfo.id;

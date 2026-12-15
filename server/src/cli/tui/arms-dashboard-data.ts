@@ -39,7 +39,6 @@ export interface DashboardArmRuntime {
 export interface DashboardArmSummary {
   id: string;
   name: string;
-  domain?: string;
   harness?: string;
   status: string;
   provider?: string;

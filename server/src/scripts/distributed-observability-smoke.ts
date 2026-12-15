@@ -177,7 +177,6 @@ async function createAndSpawnArm(
     method: "POST",
     body: JSON.stringify({
       name: armId,
-      domain: "development",
       harness: "opencode-api",
       provider: PROVIDER,
       model: MODEL,

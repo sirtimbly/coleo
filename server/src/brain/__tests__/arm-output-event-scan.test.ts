@@ -107,7 +107,6 @@ describe("Brain arm output event scan", () => {
 		let templateArgs:
 			| {
 					armName: string;
-					armDomain: string;
 					pendingTasks: number;
 					taskSnapshot: string;
 			  }
@@ -117,7 +116,6 @@ describe("Brain arm output event scan", () => {
 				templates: {
 					loadArmOutputProcessorSystemPrompt: (input: {
 						armName: string;
-						armDomain: string;
 						pendingTasks: number;
 						taskSnapshot: string;
 					}) => Promise<string>;
@@ -188,7 +186,6 @@ describe("Brain arm output event scan", () => {
 		expect(capturedSystemPrompt).toBe("arm-output-system-prompt");
 		expect(templateArgs).toEqual({
 			armName: "arm-alpha",
-			armDomain: "general",
 			pendingTasks: 1,
 			taskSnapshot: "task-1 [pending] First task\ntask-2 [in_progress] Second task",
 		});

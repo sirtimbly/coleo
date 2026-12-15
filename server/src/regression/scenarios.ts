@@ -262,9 +262,7 @@ When done, mark the task as completed.`,
     ctx.timing.mark("arm_spawn");
     let armId: string;
     try {
-      const arm = await spawnArm(ctx, "test-arm", {
-        domain: "general",
-      });
+      const arm = await spawnArm(ctx, "test-arm", {});
       armId = arm.id;
       checks.push({ name: "arm_spawned", passed: true });
     } catch (error) {

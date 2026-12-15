@@ -28,10 +28,8 @@ export function registerConfigCommands(program: Command): void {
         for (const config of configs) {
           const content = await readFile(join(armsDir, config), "utf-8");
           const nameMatch = content.match(/name\s*=\s*"([^"]*)"/);
-          const domainMatch = content.match(/domain\s*=\s*"([^"]*)"/);
           const name = nameMatch?.[1] || config.replace(".toml", "");
-          const domain = domainMatch?.[1] || "general";
-          console.log(`  ${name} [${domain}]`);
+          console.log(`  ${name}`);
         }
       } catch {
         console.log("Arms directory not found. Run: coleo init");

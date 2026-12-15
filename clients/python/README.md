@@ -186,6 +186,7 @@ own production APIs, not Inbox facet projections:
 | Bugs | `bugs [list]`, `bugs show <ID>` | Status/search filters, paged table, full detail |
 | Brain | `brain [status]`, `brain start`, `brain stop` | Health/planning facts, Start/Stop buttons |
 | Dashboard | `dashboard` | Brain, task, and bug summaries with counts by status |
+| Arms | `arms list`, `arms spawn`, `arms watch ID` | Live fleet, progress, messages, activity, usage and session controls |
 
 Use `<module> --help` for offline command help. Collections accept `--search`,
 `--status`, `--limit` (1–100), and `--offset`; use full IDs for domain details.
@@ -195,13 +196,40 @@ complete API records inside versioned `module.collection`, `module.detail`,
 and includes per-source `errors`; invalid input or failed requests exit **1**.
 Start/Stop are explicit writes, sent once without automatic retry.
 
-Open any module with `tui inbox|tasks|bugs|brain|dashboard`. **Ctrl+O** or the tab
+Open any module with `tui inbox|tasks|bugs|brain|dashboard|arms|hosts`. **Ctrl+O** or the tab
 bar's **+** opens a searchable Textual module picker. Each opening creates an
 independent document, including repeated instances of the same module. Tabs retain
 their query, selection, page, presentation, and resized column widths. **Ctrl+W**
 closes the active document and its owned work; **Ctrl+PageUp/PageDown** switches tabs.
 The HTTP client stays open until the workbench exits. Modules are also available
 in Textual's command palette.
+
+### Arms dashboard
+
+Run `coleo-client tui arms` or `coleo-client --connection production tui arms`.
+This works even if an older catalog lacks the Arms entry. To include it in the
+module picker, add `{"id":"arms","title":"Arms","description":"Live arm fleet","symbol":"cpu","renderer":"arms"}`
+to the catalog's `modules` array.
+
+The active tab refreshes the fleet and selected view every five seconds. Search
+matches names, assignments, hosts, providers, models and working directories.
+On narrow terminals **Enter** opens the inspector and **Esc** returns to the list.
+
+| Keys | Action |
+|---|---|
+| **J/K**, **↑/↓**, **/** | Select an arm or search |
+| **1 / 2 / 3 / 4** | Progress and checklist / last 50 messages / activity / usage |
+| **N**, **A** | Spawn a new arm or start a saved profile. Choose a host, then a provider and model, or keep defaults. |
+| **M**, **I** | Send a message, toggle interrupt before sending |
+| **P**, **S**, **U** | Pause/resume, report a stuck arm, recover a session |
+| **E**, **X**, **D** | Edit the profile, kill the session, delete a stopped profile |
+| **Y**, **R**, **?**, **Q** | Copy details, refresh, show shortcuts, close Arms |
+
+Kill releases work claims but keeps the profile. Delete is a separate action.
+The client asks before either operation. Spawn and session changes target the
+selected API server. The working directory belongs to the arm host.
+
+### Task and bug screens
 
 Domain screens refresh every 15 seconds or with **Ctrl+R**. Search applies on
 Enter; editing its draft cannot affect later pages until submitted. **Next** /

@@ -1,42 +1,22 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+// Keep the existing marker: starter examples are for fresh installs only.
 const DEFAULT_ARM_TEMPLATES_VERSION = "1";
 
+export const DEFAULT_ARM_TEMPLATE = `name: Compact
+description: Use a 64,000-token context budget.
+
+context:
+  budget: 64000
+
+# To pin a model, uncomment both lines and use IDs available on your arm host.
+# provider: your-provider
+# model: your-model
+`;
+
 export const DEFAULT_ARM_TEMPLATES = {
-	"balanced.yml": `arm:
-  name: Balanced
-  domain: general
-  harness: opencode-api
-
-context:
-  budget: 300000
-
-personality:
-  traits: Adaptable, pragmatic, and clear about tradeoffs.
-`,
-	"builder.yml": `arm:
-  name: Builder
-  domain: development
-  harness: opencode-api
-
-context:
-  budget: 300000
-
-personality:
-  traits: Implementation-focused, methodical, and attentive to integration details.
-`,
-	"reviewer.yml": `arm:
-  name: Reviewer
-  domain: qa
-  harness: opencode-api
-
-context:
-  budget: 300000
-
-personality:
-  traits: Evidence-driven, skeptical, and precise about risks and regressions.
-`,
+	"compact.yml": DEFAULT_ARM_TEMPLATE,
 } as const;
 
 export interface DefaultArmTemplateSeedResult {

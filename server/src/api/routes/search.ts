@@ -366,7 +366,6 @@ function searchTasks(
 interface ArmRow {
 	id: string;
 	name: string;
-	domain: string;
 	harness: string;
 	status: string;
 	created_at: string;
@@ -385,13 +384,13 @@ function searchArms(
 		const like = `%${query.trim()}%`;
 		const rows = db
 			.query(
-				`SELECT id, name, domain, harness, status, created_at, updated_at
+				`SELECT id, name, harness, status, created_at, updated_at
 				FROM arms
-				WHERE id LIKE ? OR name LIKE ? OR harness LIKE ? OR domain LIKE ?
+				WHERE id LIKE ? OR name LIKE ? OR harness LIKE ?
 				ORDER BY updated_at DESC
 				LIMIT ?`,
 			)
-			.all(like, like, like, like, limit) as ArmRow[];
+			.all(like, like, like, limit) as ArmRow[];
 
 		return rows.map((row, index) => ({
 			id: row.id,
@@ -401,7 +400,7 @@ function searchArms(
 			score: 0,
 			keywordScore: normalizeScore(1 - index / Math.max(rows.length, 1)),
 			semanticScore: 0,
-			metadata: applyFilters({ status: row.status, harness: row.harness, domain: row.domain }, filters),
+			metadata: applyFilters({ status: row.status, harness: row.harness }, filters),
 			createdAt: row.created_at,
 			updatedAt: row.updated_at,
 		}));

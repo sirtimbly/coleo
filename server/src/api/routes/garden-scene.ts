@@ -32,7 +32,6 @@ export interface GardenSceneBrain {
 export interface GardenSceneArm {
   id: string;
   label: string;
-  domain: string | null;
   position: GardenVec3;
   legacyStatus: string;
   lifecycleState: string | null;
@@ -120,7 +119,6 @@ export interface GardenScene {
 interface ArmSceneRow {
   id: string;
   name: string;
-  domain: string | null;
   status: string;
   current_task_id: string | null;
   current_task_subject: string | null;
@@ -384,7 +382,6 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
       SELECT
         a.id,
         a.name,
-        a.domain,
         a.status,
         a.current_task_id,
         a.current_task_subject,
@@ -740,7 +737,6 @@ export async function buildGardenScene(db: Database): Promise<GardenScene> {
     const sceneArm: GardenSceneArm = {
       id: arm.id,
       label: arm.name,
-      domain: arm.domain,
       position,
       legacyStatus: arm.status,
       lifecycleState: arm.lifecycle_state,

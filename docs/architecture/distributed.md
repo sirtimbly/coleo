@@ -200,10 +200,9 @@ interface ArmPlacement {
 From the Observatory web UI, the page-level `Spawn Arm` action creates a new arm record on
 the control plane and then sends a spawn command to a connected Arm Host. If the chosen
 agent is remote, the runtime starts on that remote machine rather than on the API server host.
-The modal now removes the old free-form domain input and instead offers arm templates from
-`.coleo/templates/*.yml`, pre-filling harness/provider/model before the spawn request is sent.
-Fresh Coleo state seeds `balanced.yml`, `builder.yml`, and `reviewer.yml` once; subsequent
-startup never overwrites user edits or recreates a default that the user intentionally removed.
+The modal offers arm templates from `.coleo/templates/*.yml`. Fresh installations seed
+`compact.yml` once. It sets a 64,000-token context budget and inherits the configured
+provider and model. Previously seeded directories keep their existing templates and edits.
 
 ```
 Human (CLI)                Control Plane              Garden Daemon
