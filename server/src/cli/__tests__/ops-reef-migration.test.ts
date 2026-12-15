@@ -41,7 +41,12 @@ test("Reef binds uploads to the slug, activates once and keeps control and agent
     const bundle = join(root, "bundle");
     const runtime = join(root, "runtime");
     const db = await initDatabase(join(source, "coleo.db"));
-    db.exec("INSERT INTO tasks(id,subject,description) VALUES ('t','test','test')");
+    await mkdir(join(source, "uploads"));
+    await writeFile(join(source, "uploads", "demo.png"), "image");
+    db.exec(`INSERT INTO tasks(id,subject,description,context)
+      VALUES ('t','test','test','{"attachments":[{"uploadId":"demo","contentUrl":"http://localhost:8080/old"}]}');
+      INSERT INTO uploaded_media(id,kind,filename,mime_type,size_bytes,storage_path,access_token)
+      VALUES ('demo','image','demo.png','image/png',5,'/local/uploads/demo.png','abc');`);
     db.close();
     const existing = await initDatabase(join(bucket, "control/coleo.db"));
     existing.exec("INSERT INTO tasks(id,subject,description) VALUES ('old','remote progress','test')");
@@ -95,6 +100,8 @@ test("Reef binds uploads to the slug, activates once and keeps control and agent
     expect(first.code, first.err).toBe(0);
     expect(await readFile(join(bucket, "migration/flags/active"), "utf8")).toStartWith("demo/");
     const migrated = openDatabase(join(bucket, "control-migrated/coleo.db"));
+    expect(migrated.query("SELECT json_extract(context,'$.attachments[0].contentUrl') AS url FROM tasks").get())
+      .toEqual({ url: "https://demo.coleo.app/uploads/demo/content?token=abc" });
     migrated.run("UPDATE tasks SET subject='updated'");
     migrated.close();
     await rm(runtime, { recursive: true });

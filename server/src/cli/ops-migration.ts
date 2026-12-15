@@ -5,6 +5,7 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFi
 import { basename, dirname, join, resolve } from "node:path";
 import { Database, initDatabase, openDatabase } from "../db";
 import { initMaildir } from "../mail/maildir";
+import { resolveApiUrl } from "../network-config";
 import { VERSION } from "../version";
 import { resolveOpsSelection } from "./ops-inspect";
 
@@ -280,10 +281,34 @@ export async function verifyBundle(bundle: string, destination?: string): Promis
   return manifest;
 }
 
+function rebaseTaskUploads(db: Database, publicApiUrl: string): void {
+  const base = new URL(publicApiUrl);
+  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
+    throw new Error("Expected an HTTP(S) public API URL without credentials, query or fragment");
+  }
+  const prefix = base.href.replace(/\/+$/, "");
+  // Only change attachments backed by a restored upload. Keep unrelated URLs
+  // and the rest of each task's context intact, including legacy non-JSON data.
+  const links = db.query(`
+    SELECT t.id, a.key AS idx, m.id AS uploadId, m.access_token AS token
+    FROM tasks AS t, json_each(CASE WHEN json_valid(t.context) THEN t.context END, '$.attachments') AS a
+    JOIN uploaded_media AS m ON m.id = json_extract(CASE WHEN a.type='object' THEN a.value END, '$.uploadId')
+    WHERE typeof(a.key)='integer'
+  `).all() as { id: string; idx: number; uploadId: string; token: string }[];
+  const update = db.query("UPDATE tasks SET context=json_set(context, ?, ?) WHERE id=?");
+  db.transaction(() => {
+    for (const link of links) {
+      const url = `${prefix}/uploads/${encodeURIComponent(link.uploadId)}/content?token=${encodeURIComponent(link.token)}`;
+      update.run(`$.attachments[${link.idx}].contentUrl`, url, link.id);
+    }
+  })();
+}
+
 export async function restoreMigration(
   bundle: string,
   target: string,
   finalDirectory?: string,
+  publicApiUrl = process.env.COLEO_PUBLIC_API_URL?.trim() || resolveApiUrl(),
 ): Promise<{ runtime: string; records: Inventory }> {
   const runtime = resolve(target);
   return stage(runtime, async (temp) => {
@@ -304,6 +329,7 @@ export async function restoreMigration(
         if (!manifest.files[file]) throw new Error(`Missing uploaded media: ${row.id}`);
         db.run("UPDATE uploaded_media SET storage_path=? WHERE id=?", [join(finalDirectory ?? runtime, file), row.id]);
       }
+      if (media.length) rebaseTaskUploads(db, publicApiUrl);
       db.run("INSERT OR REPLACE INTO config (key,value) VALUES ('database_instance_id',?)", [crypto.randomUUID()]);
       await initMaildir(join(temp, "mail"));
       return { runtime, records };

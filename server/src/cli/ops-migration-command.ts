@@ -228,10 +228,11 @@ export function registerMigration(program: Command, signal: AbortSignal): void {
   migrate
     .command("restore <bundle>")
     .description("Verify and install into a nonexistent --dir before setup")
-    .action(async (bundle) => {
+    .option("--public-api-url <url>", "Destination base URL for uploaded task attachments")
+    .action(async (bundle, options) => {
       const target = program.opts().dir;
       if (!target) throw new Error("Specify --dir <new-runtime> for restore");
-      const result = await restoreMigration(bundle, target);
+      const result = await restoreMigration(bundle, target, undefined, options.publicApiUrl);
       emit({ ...result, next: ["Run coleo-ops init with the restored --dir, then doctor --wait."] });
     });
   migrate

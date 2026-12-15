@@ -40,14 +40,23 @@ test("migration includes committed WAL data, relocates uploads and leaves local 
       INSERT INTO tasks(id,subject,description) VALUES ('t','test','test');
       INSERT INTO arms(id,name,domain,harness,status,pid,workdir) VALUES ('a','test','dev','test','running',99,'/local');
       INSERT INTO uploaded_media(id,kind,filename,mime_type,size_bytes,storage_path,access_token)
-        VALUES ('x','image','image.png','image/png',5,'/local/uploads/image.png','abc');`);
+        VALUES ('x','image','image.png','image/png',5,'/local/uploads/image.png','a+b/c=');`);
+    const context = {
+      notes: "keep",
+      attachments: [
+        { uploadId: "external", contentUrl: "https://cdn.example/image" },
+        { uploadId: "x", filename: "image.png", contentUrl: "http://localhost:8080/uploads/x/content?token=old" },
+      ],
+    };
+    db.run("UPDATE tasks SET context=? WHERE id='t'", [JSON.stringify(context)]);
     expect(() => assertFreshControl(dir)).toThrow("fresh");
     expect((await run("plan")).records.tasks).toBe(1);
     const result = await run("export", bundle);
     expect(result.ok).toBe(true);
     expect(JSON.stringify(result)).not.toContain("private-token");
     expect((await readdir(bundle)).sort()).toEqual(["coleo.db", "manifest.json", "uploads"]);
-    expect((await restoreMigration(bundle, target)).records.tasks).toBe(1);
+    const resultRestore = await run("restore", bundle, "--dir", target, "--public-api-url", "https://new.example/coleo/");
+    expect(resultRestore.records.tasks).toBe(1);
     const restored = openDatabase(join(target, "coleo.db"), { readonly: true });
     try {
       expect(restored.query("SELECT status,pid,workdir FROM arms").get()).toEqual({
@@ -59,6 +68,15 @@ test("migration includes committed WAL data, relocates uploads and leaves local 
       expect(restored.query("SELECT storage_path FROM uploaded_media").get()).toEqual({
         storage_path: join(target, "uploads/image.png"),
       });
+      const row = restored.query("SELECT context FROM tasks WHERE id='t'").get() as { context: string };
+      expect(JSON.parse(row.context)).toEqual({
+        ...context,
+        attachments: [
+          context.attachments[0],
+          { ...context.attachments[1], contentUrl: "https://new.example/coleo/uploads/x/content?token=a%2Bb%2Fc%3D" },
+        ],
+      });
+      expect(db.query("SELECT context FROM tasks WHERE id='t'").get()).toEqual({ context: JSON.stringify(context) });
       expect(db.query("SELECT pid FROM arms").get()).toEqual({ pid: 99 });
       expect(db.query("SELECT value FROM config WHERE key='imap_password'").get()).toEqual({ value: "private-token" });
     } finally {

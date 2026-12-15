@@ -101,6 +101,7 @@ restore_control() {
     return
   fi
   local flags request id stage mode checksum bucket="s3://${COLEO_R2_BUCKET}"
+  export COLEO_PUBLIC_API_URL="${COLEO_PUBLIC_API_URL:-https://${COLEO_TENANT_SLUG}.coleo.app}"
   flags=$(aws s3api list-objects-v2 --bucket "$COLEO_R2_BUCKET" --prefix migration/flags/ \
     --query 'Contents[].Key' --output text | tr '\t' '\n')
   if grep -Fxq migration/flags/active <<<"$flags"; then
@@ -126,7 +127,8 @@ restore_control() {
     cat "$stage"/parts/[0-9][0-9][0-9][0-9] > "$stage/archive"
     rm -rf "$stage/parts"
     # Keep provider and platform credentials out of the import process.
-    if ! env -i PATH="$PATH" HOME="$stage" bun --no-env-file server/src/cli/reef-archive.ts \
+    if ! env -i PATH="$PATH" HOME="$stage" COLEO_PUBLIC_API_URL="$COLEO_PUBLIC_API_URL" \
+        bun --no-env-file server/src/cli/reef-archive.ts \
         "$stage" "$COLEO_DIR" "$checksum" "$mode"; then
       printf '%s' "$request" | aws s3 cp - "$bucket/migration/flags/failed"
       rm -rf "$stage"

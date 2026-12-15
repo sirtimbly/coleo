@@ -66,10 +66,16 @@ scp -r "$HOME/coleo-transfer" user@server:~/
 
 # On the server
 cd /srv/project
-coleo-ops --dir "$HOME/coleo-runtime" migrate restore "$HOME/coleo-transfer"
+coleo-ops --dir "$HOME/coleo-runtime" migrate restore "$HOME/coleo-transfer" \
+  --public-api-url https://coleo.example.com
 coleo-ops --dir "$HOME/coleo-runtime" init --role local --workspace /srv/project
 coleo-ops --dir "$HOME/coleo-runtime" doctor --wait
 ```
+
+Use the destination URL reachable by your clients and arms for `--public-api-url`.
+Restore rebuilds task attachment links using this base, falling back to
+`COLEO_PUBLIC_API_URL`, then the configured API URL (default `http://127.0.0.1:8080`).
+Reef supplies the workspace URL automatically.
 
 Restore verifies files, schema, SQLite integrity and counts before publishing
 the runtime. Check that project `.env` and service settings point to the new
