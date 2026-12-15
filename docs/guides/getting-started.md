@@ -20,26 +20,15 @@ existing project, [connect to its server](./setup#connect-to-an-existing-server)
 
 ## 1. Install Coleo {#install-coleo}
 
-You'll need macOS or Linux (glibc), Git, Bash, curl, and Python 3 for the sample
-program. Install [OpenCode](https://opencode.ai/docs/) and connect a model
+You'll need Git and Python 3 for the sample project.
+Install [OpenCode](https://opencode.ai/docs/) and connect a model
 provider first. Check that `opencode models` lists a model you can use.
 
 Coleo's coordinator, the **Brain**, also needs model access. Have your provider
 key ready for setup. The Brain and the agents make real model calls that may
 incur charges.
 
-For **Coleo 1.0.0**, run this in a terminal:
-
-```sh
-curl --proto '=https' --proto-redir '=https' -fsSL \
-  https://github.com/sirtimbly/coleo/releases/download/coleo-v1.0.0/install.sh \
-  | bash -s -- install ops --version 1.0.0
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-This installs the setup tool for your user. It will install the remaining
-components when you confirm setup. If the [release assets](https://github.com/sirtimbly/coleo/releases)
-aren't available yet, use the [source setup](../development/run-from-source#run-the-setup-wizard-from-source).
+<!--@include: ../.vitepress/snippets/install-ops.md-->
 
 ## 2. Give the agents a shared plan {#sample-plan}
 

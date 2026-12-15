@@ -19,15 +19,7 @@ progress so you can resume after a failed check.
 
 ## Install the operations tool
 
-If you don't have `coleo-install`, [install the setup tool](./getting-started#install-coleo).
-If you already have the [component installer](./installation), run:
-
-```sh
-coleo-install install ops --version 1.0.0
-```
-
-Use your release version in place of `1.0.0` if different. Setup installs
-missing components from the matching release when you confirm the configuration.
+<!--@include: ../.vitepress/snippets/install-ops.md-->
 
 The wizard requires the client CLI for every role, including an Arm Host.
 For manual setup, see [Host operator CLI](./cli). For a repository checkout,
