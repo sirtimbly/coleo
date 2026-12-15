@@ -25,25 +25,9 @@ install a user client until you run setup. Older releases without `dist/ops.js`
 cannot provide this component. Setup installs missing selected clients from its
 matching release; use `--release VERSION` and `--prefix PATH` to customize this.
 
-From a source checkout:
-
-```sh
-bun run setup
-bun run server/src/cli/ops.ts init
-```
-
-For source development, install the CLI and any optional clients separately if
-there is no matching published release yet. The CLI is required for every setup
-role, including an Arm Host; standalone component lifecycle commands remain
-available independently of the wizard.
-
-When running from a linked Coleo checkout without `coleo-install`, selecting web
-uses that checkout's web build. If assets are missing, the wizard runs
-`bun run web:build` there and creates a launcher at `<runtime>/bin/coleo-web`.
-It does not change your global `PATH` or start the web server during installation.
-The web handoff prints the complete `COLEO_WEB_EXECUTABLE=... coleo-client web`
-command using your saved connection. `COLEO_WEB_EXECUTABLE` can also select an
-existing executable explicitly.
+The wizard requires the client CLI for every role, including an Arm Host.
+For manual setup, see [Host operator CLI](./cli). For a repository checkout,
+see [Run the setup wizard from source](../development/run-from-source#run-the-setup-wizard-from-source).
 
 ## Run everything on this machine
 

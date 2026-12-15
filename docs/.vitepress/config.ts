@@ -55,9 +55,14 @@ export default defineConfig({
 						{ text: "Task Workflow", link: "/guides/task-workflow" },
 						{ text: "How the Inbox works", link: "/guides/inbox" },
 						{ text: "Planning Gate", link: "/guides/planning-gate" },
-						{ text: "CLI", link: "/guides/cli" },
 						{ text: "Workspace CLI and TUI", link: "/guides/workspace-client" },
-						{ text: "macOS Client", link: "/guides/macos-client" },
+						{ text: "macOS app", link: "/guides/installation#macos-application" },
+					],
+				},
+				{
+					text: "Operating Coleo",
+					items: [
+						{ text: "Host operator CLI", link: "/guides/cli" },
 						{ text: "Docker", link: "/guides/docker" },
 						{ text: "Versions and Upgrades", link: "/guides/versioning" },
 						{ text: "IMAP Gateway", link: "/guides/imap-gateway" },
@@ -68,7 +73,7 @@ export default defineConfig({
 					items: [
 						{ text: "Overview", link: "/architecture/overview" },
 						{ text: "Components", link: "/architecture/components" },
-						{ text: "Clients and Operator CLI", link: "/architecture/client-server-separation" },
+						{ text: "Server and client connections", link: "/architecture/client-server-separation" },
 						{ text: "Workbench Across Clients", link: "/architecture/workbench-clients" },
 						{
 							text: "Brain/API Boundary",
@@ -79,6 +84,15 @@ export default defineConfig({
 							link: "/architecture/harness-contract",
 						},
 						{ text: "Security", link: "/architecture/security" },
+					],
+				},
+				{
+					text: "Developing Coleo locally",
+					items: [
+						{ text: "Run from source", link: "/development/run-from-source" },
+						{ text: "Work on the CLI and TUI", link: "/development/terminal-client" },
+						{ text: "Work on the macOS client", link: "/guides/macos-client" },
+						{ text: "Test and build", link: "/development/test-and-build" },
 					],
 				},
 			],

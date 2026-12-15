@@ -1,9 +1,13 @@
 ---
-title: Native macOS Client
+title: Work on the macOS client
 description: How the Coleo macOS workbench loads configuration, updates data, manages native tabs, and maps API contracts to SwiftUI screens.
 ---
 
-# Native macOS Client
+# Work on the macOS client
+
+This guide covers building, testing, and extending the SwiftUI app. To use a
+release, [install the macOS app](./installation#macos-application) and
+[connect it to your server](../architecture/client-server-separation#connect-the-macos-client).
 
 Coleo Workbench is a compiled SwiftUI application with runtime configuration and
 live server data. It provides Inbox, Tasks, Bugs, Brain, and Dashboard modules in

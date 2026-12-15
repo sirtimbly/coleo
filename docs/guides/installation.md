@@ -67,12 +67,12 @@ health checks. The commands below remain available for manual component setup.
 
 ```sh
 # API service and optional brain, on the server host
-coleo-server configure
+coleo-server configure --interactive
 coleo-server start
 coleo-server brain start
 
 # Arm Host, with its own NATS connection configuration
-coleo-agent configure
+coleo-agent configure --interactive
 coleo-agent start
 
 # Remote API client
@@ -82,6 +82,10 @@ coleo-client tasks
 # If the tui component is installed
 coleo-client tui
 ```
+
+For day-to-day commands, see [Workspace CLI and TUI](./workspace-client).
+For service management, see [Host operator CLI](./cli).
+To build Coleo yourself, see [Run from source](../development/run-from-source).
 
 Use `--api-url https://coleo.example.com` during client installation to customize
 the printed connection command. It does not save credentials or contact that API.
@@ -147,6 +151,9 @@ bundle uses the target platform's private Bun runtime.
 coleo-install install macos --version VERSION
 open "$HOME/.local/lib/coleo/current/macos"
 ```
+
+[Connect the app to your server](../architecture/client-server-separation#connect-the-macos-client)
+or [build the macOS client from source](./macos-client).
 
 The app stays inside the user prefix; it is not copied over an existing application.
 The installer verifies code signing and Gatekeeper assessment. If the selected

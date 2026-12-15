@@ -1,9 +1,9 @@
 ---
-title: Server and clients
+title: Server and client connections
 description: Run the Coleo server, connect clients, and manage server and Arm Host processes.
 ---
 
-# Server and clients
+# Server and client connections
 
 See [Workbench across clients](./workbench-clients) for illustrated component
 boundaries, portable view semantics, Inbox data flows, and the distinction between
@@ -35,17 +35,9 @@ the TUI adds Textual and WebSocket support. Each client is installed separately.
 
 ## Run the server
 
-From a repository checkout on the computer that will host the API:
-
-```sh
-mise run setup
-mise run server
-```
-
-`setup` installs the server/operator dependencies. `server` starts the API as a
-background service. Its default URL is `http://127.0.0.1:8080`.
-
-With the Bun package installed, use `coleo-server` to manage that service:
+The default local API URL is `http://127.0.0.1:8080`. After
+[configuring the host](../guides/cli#configure-the-hosts), manage the API service
+with `coleo-server`:
 
 ```sh
 coleo-server status
@@ -63,8 +55,7 @@ Start the brain on the host where it will run:
 coleo-server brain start
 ```
 
-For foreground development from a checkout, `mise run brain` runs the brain in the
-terminal. `mise run dev:core` runs the API and brain together in the foreground.
+For foreground development, see [Run from source](../development/run-from-source).
 
 ### Server connection settings
 
@@ -173,16 +164,8 @@ takes precedence over `COLEO_REMOTE_WORKDIR` when selecting the server workspace
 
 ## Install and connect the Python client
 
-From a checkout on the computer where you want to use the client, choose one:
-
-```sh
-mise run setup:cli    # Rich CLI and JSON output
-mise run setup:tui    # CLI plus the tabbed terminal workspace
-```
-
-Mise supplies uv for these tasks. uv installs Python 3.12 and the selected client
-dependencies in an isolated tool environment. Both profiles provide the
-`coleo-client` command and its `coleo-inbox` compatibility alias.
+Install the [workspace client](../guides/workspace-client#install-the-client)
+or [run the Python client from source](../development/terminal-client).
 
 Select a server and supply its API key when authentication is enabled:
 
@@ -285,14 +268,7 @@ the server through HTTP and WebSocket connections.
 
 ### Development
 
-From the repository root:
-
-```sh
-mise run setup:web
-COLEO_API_URL=http://127.0.0.1:8080 mise run web:dev
-```
-
-Open `http://localhost:5173` in a browser. The Vite development server forwards
+The [Vite development server](../development/run-from-source#run-the-web-client) forwards
 `/api`, `/ws`, and `/uploads` requests to the configured API URL.
 
 `COLEO_API_URL` configures the Vite proxy process. If it is unset, the proxy uses
@@ -357,34 +333,10 @@ directory's `.env`. Existing nonempty environment values take precedence.
 | Open the terminal workspace | `coleo-client tui` | Client session connected to the selected server |
 | Serve the installed browser workspace | `coleo-client web` | Web host connected to the selected server |
 
-Migrated Bun domain commands print their Python-client replacements. The
-[workspace client guide](../guides/workspace-client) documents installation and
-the release transition.
+See [Moving from the original `coleo` command](../guides/cli#moving-from-the-original-coleo-command)
+for the replacement commands.
 
 ## Repository and build tasks
 
-```text
-server/src/        API, brain, agent runtime, operator CLI
-clients/web/       React/Vite browser workspace
-clients/python/    Rich CLI and Textual TUI
-clients/macos/     Native macOS workspace
-```
-
-The server implements application rules, storage, and state changes. Clients
-implement presentation and submit actions through the API. The web source also
-shares TypeScript types and pure presentation helpers with `server/src`.
-`src/web` is a compatibility symlink to the web client source.
-
-| Task | Result |
-| --- | --- |
-| `mise run setup` | Installs root server/operator dependencies and contributor tooling |
-| `mise run setup:cli` | Installs the Python CLI tool |
-| `mise run setup:tui` | Installs the Python CLI with TUI dependencies |
-| `mise run setup:web` | Installs web workspace dependencies |
-| `mise run setup:all` | Installs all server and client development dependencies |
-| `bun run build` | Builds the server/operator distribution |
-| `bun run web:build` | Builds browser assets and their independent host in `clients/web/dist` |
-| `bun run build:with-web` | Builds the server and web component as separate artifacts |
-
-Mise installs tools for the tasks that use them: Bun for the server, uv/Python for
-Python client tasks, and shellcheck for shell linting.
+See [Run from source](../development/run-from-source) for checkout setup and
+[Test and build](../development/test-and-build) for build commands and artifacts.

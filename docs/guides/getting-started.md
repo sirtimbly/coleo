@@ -50,9 +50,11 @@ instructions in the setup guide.
   its connection preferences and authentication settings.
 
 `coleo-ops` coordinates setup and diagnostics. `coleo-install` acquires release
-components. `coleo-server` and `coleo-agent` retain their individual configuration,
-lifecycle, and log commands. `coleo-client` is the workspace CLI, not an operations
-backend for other clients.
+components. Choose your next guide based on what you want to do:
+
+- **Use a workspace:** [Workspace CLI and TUI](./workspace-client) covers `coleo-client`.
+- **Manage services:** [Host operator CLI](./cli) covers `coleo-server` and `coleo-agent`.
+- **Change Coleo itself:** [Run from source](../development/run-from-source) covers a local checkout.
 
 ## Know when it is ready
 

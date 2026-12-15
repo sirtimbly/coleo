@@ -1,170 +1,125 @@
 ---
 title: Workspace CLI and TUI
-description: Choose an optional terminal client and understand how it fits alongside the Bun server CLI.
+description: Connect to a running Coleo workspace, read the Inbox, manage arms, and automate tasks with coleo-client.
 ---
 
 # Workspace CLI and TUI
 
-Coleo has a **server/operator CLI** and an optional **workspace client**.
-Choose the tools you need; running the server does not require Python.
+Use `coleo-client` to work with a running Coleo server. Commands act on the
+**selected API server**, whether it's on your laptop or another machine.
+The CLI prints a result and exits by default. The TUI opens a full-screen
+terminal workspace using the same connection.
 
-| What you need | Install | Command | Runtime |
-| --- | --- | --- | --- |
-| Host Coleo, configure services, run agents | Existing `coleo` npm package | `coleo` | Bun |
-| Browse and automate Inbox, Tasks, Bugs, Brain, Dashboard | Python workspace client | `coleo-client` | Python 3.12 or 3.13 |
-| Interactive terminal workspace with tabs | Python client with `tui` extra | `coleo-client tui` | Python plus Textual |
-| Browser interface | Open a running web client; launch one with `coleo-client web` | Browser; separate host process | Install the `web` component on its host |
+Need to start the server or an Arm Host? See the [Host operator CLI](./cli).
+Editing the Python client? See [Work on the CLI and TUI](../development/terminal-client).
 
-The Python client connects over HTTP. A remote client's machine does not need Bun
-or a local Coleo database. The server still needs Bun. Rich output and JSON are
-included in the base Python client; Textual and WebSocket support are optional.
+## Install the client
 
-## Install the optional client
+Follow [Component Installation](./installation) and choose **client** for
+terminal commands and JSON, or **tui** for those same commands plus the
+interactive workspace. Both provide `coleo-client` and its `coleo-inbox` alias.
+You don't need a local database, Bun, or a source checkout to use an installed
+terminal client.
 
-### From a checkout with mise
+## Connect to a workspace
 
-Start with server dependencies only, then add any clients you want:
-
-```sh
-mise run setup        # Bun/server dependencies; no Python or web workspace install
-mise run server       # start the local API service
-
-# Optional, now or later:
-mise run setup:cli    # installs coleo-client with Rich + JSON
-mise run setup:tui    # installs/upgrades coleo-client with Textual too
-mise run setup:web    # installs web client dependencies
-mise run web:dev      # serves the web client on port 5173
-```
-
-Mise installs uv only for the Python setup tasks; uv provisions Python 3.12 and
-an isolated tool environment. No global Python dependencies are installed.
-`setup:cli` and `setup:tui` are alternative installation profiles for the same tool;
-running `setup:cli` later replaces the TUI-enabled installation with CLI-only.
-If the installed command is not on PATH, run `mise exec uv@latest -- uv tool update-shell`
-and reopen your terminal. `setup:all` installs all contributor dependencies instead.
-
-Setup does not launch a client or run an interactive installer after a daemon
-starts. These explicit tasks work consistently in a terminal, automation, and CI.
-
-### Without mise
-
-The instructions below install from a Coleo checkout. They do not assume a Python
-package has been published to PyPI. Install [uv](https://docs.astral.sh/uv/getting-started/installation/)
-first; it manages the client's isolated environment and can download Python.
-
-From the repository root, choose one:
+Replace the example URL with your server's address. Use `http://127.0.0.1:8080`
+only if the API runs on this machine with the default port.
 
 ```sh
-# CLI only: Rich terminal output and JSON
-uv tool install --python 3.12 .
-
-# CLI plus interactive terminal workspace
-uv tool install --python 3.12 '.[tui]'
-```
-
-If the tool directory is not on PATH, run `uv tool update-shell` and open a new
-terminal. Adding the TUI to an existing installation:
-
-```sh
-uv tool install --force --python 3.12 '.[tui]'
-```
-
-These installs provide `coleo-client` and the compatible `coleo-inbox` alias.
-They do **not** install or replace a command named `coleo`.
-Use the same install command with `--force` after updating the checkout to upgrade;
-`uv tool uninstall coleo-inbox` removes the Python tool and its isolated dependencies.
-
-For contributors running directly from the checkout:
-
-```sh
-uv run --no-dev coleo-client modules
-uv run --no-dev --extra tui coleo-client tui tasks
-```
-
-The development dependency group includes TUI dependencies for tests. Production
-CLI-only installs do not include that group.
-
-## Connect and use
-
-```sh
-export COLEO_API_URL=http://127.0.0.1:8080
-# Set COLEO_API_KEY if the server requires authentication.
-
-coleo-client modules
+coleo-client connect https://coleo.example.com --name work --prompt-key
+coleo-client doctor
 coleo-client tasks --status blocked
-coleo-client bugs --json
-coleo-client dashboard --json
-coleo-client tui tasks  # requires the tui extra
 ```
 
-Use `coleo-client tasks --help` for offline domain command help. With no command,
-the client loads Inbox; it does not implicitly launch a full-screen interface.
-Use `tui` explicitly. The base install returns an installation hint if you request
-the TUI without its extra.
-
-## Which command should I use today?
-
-| Job | Workspace client | Existing Bun CLI |
-| --- | --- | --- |
-| Task and bug browsing, CSV, task discussions | `coleo-client tasks …`, `bugs …` | Existing commands remain available |
-| Tabbed terminal workspace | `coleo-client tui` | Use the optional client |
-| Brain status/start/stop through the server API | `coleo-client brain …` | Process-management commands retain their existing meaning |
-| Initialize installation, run/stop server, configure services | Use the Bun CLI | `coleo init`, `coleo serve …`, `coleo config …` |
-| Agent/arm processes, MCP, IMAP, debugging and other operator commands | Use the Bun CLI | `coleo --help` lists supported commands |
-
-**Similar names do not always mean identical behavior.** In particular:
-
-- Python `tasks sync` and `tasks reparse` use the connected **server's workspace**,
-  including a configured remote Arm Host. Original Bun commands use their local
-  project/database context.
-- Python CSV commands modify the connected server through its API. Original Bun
-  CSV commands directly access the local Coleo database.
-- Python `brain start/stop` call server control endpoints; they do not launch a
-  standalone local brain process.
-- Python reads `COLEO_API_URL` and `COLEO_API_KEY`; do not assume the Bun CLI's
-  project configuration or environment-file discovery carries over automatically.
-- Rich text is for people. Use versioned `--json` output for new automation and
-  check exit codes: 0 complete, 1 input/request failure, 2 partial results/conflicts.
-  Existing scripts should retain their original executable until migrated.
-
-CSV files retain the original format and conflict columns. The newer CSV and
-maintenance commands require the corresponding server API routes; upgrade the
-server before using them. API failures never silently reroute a write to a local
-database or retry it through the old CLI.
-
-## Connections and command ownership
-
-See [Server and clients](../architecture/client-server-separation) for component
-roles, process management, and client connection instructions.
-
-Save and select an API server:
+`connect` checks access before saving and selecting the connection. `doctor`
+shows the resolved endpoint, authentication result, and TUI availability.
+If the endpoint is unexpected, check `COLEO_API_URL` and `COLEO_CONNECTION`.
 
 ```sh
-coleo-client connect https://coleo.example.com --name production --prompt-key
 coleo-client connections
-coleo-client use production
-coleo-client --connection production tasks --json
-coleo-client doctor --json
+coleo-client use work
+coleo-client --connection work tasks --json
 ```
 
-`connect` saves only after checking access; `--save-only` supports offline setup.
-`use`, help, and version work offline. Flags override environment values, which
-override saved settings and defaults. `--server URL` selects an endpoint for one
-invocation. `COLEO_CONNECTION` selects a saved profile; `COLEO_API_URL` and
-`COLEO_API_KEY` override its endpoint and credential. `--profile` still selects a
-named-view query profile.
+`use` changes the saved selection. `--connection NAME` or `--server URL`
+applies to one invocation. Flags take precedence over environment variables,
+then saved settings, then defaults. `COLEO_API_KEY` overrides the saved key.
+`--profile` selects an Inbox query profile, not a server.
 
-The Bun distribution owns `coleo-server`, `coleo-agent`, and the transitional
-`coleo` command. Python owns `coleo-client` and its `coleo-inbox` alias.
-Use `coleo-server` for API/brain processes on the host running the command and
-`coleo-agent` for that host's Arm Host process. Their `run` command stays in the
-foreground; `start` launches a background service. The older `coleo agent start`
-retains its foreground meaning.
+## Work in the terminal
 
-`doctor` reports the selected endpoint, configuration sources, server workspace
-when available, authentication result, and optional TUI availability. Servers that
-do not advertise capabilities are reported as unknown. A successful public health
-request alone does not establish authenticated access.
+| Task | Command |
+| --- | --- |
+| Read the Inbox | `coleo-client` or `coleo-client inbox` |
+| List available views | `coleo-client views` |
+| Browse messages | `coleo-client inbox --facet messages --limit 10` |
+| Inspect a conversation | `coleo-client inbox show ID` |
+| See task commands | `coleo-client tasks --help` |
+| Check bugs or the dashboard | `coleo-client bugs` or `coleo-client dashboard` |
+| Open the TUI on Tasks | `coleo-client tui tasks` |
+| Start the installed [browser workspace](./installation#browser-client) | `coleo-client web` |
 
-See [Component Installation](./installation) for component artifacts and the
-installer's versioned install, upgrade, and uninstall commands.
+In the TUI, press **Ctrl+O** to choose a module. For Inbox decisions and
+replies, see [How the Inbox works](./inbox).
+
+Run `coleo-client tui arms` for the live arm dashboard. Press **N** to spawn,
+**Enter** to inspect progress, **1–4** to switch views, **M** to message an arm,
+and **X** to stop its session. Press **?** for more controls.
+
+Commands that change data use the selected server too. For example,
+`coleo-client tasks sync` reads plans in the server's configured workspace.
+Running it inside a different local Git checkout doesn't change that workspace.
+
+## Spawn an arm
+
+Check for a connected Arm Host, then start guided setup:
+
+```sh
+coleo-client agents
+coleo-client arms spawn
+```
+
+In a terminal, the bare command suggests a name, lists available templates and
+compatible hosts, and lets you review settings before creation. Choose **Server
+defaults** to skip a template. Fresh installations also include **Compact**,
+which sets a 64,000-token context budget and inherits the configured model.
+The working directory is a path on the **Arm Host**.
+
+To supply some values and still get prompts, add `--interactive`. Without it,
+passing spawn options runs the command directly.
+
+```sh
+coleo-client arms spawn --interactive --name atlas
+```
+
+Use the arm ID from the result in subsequent commands:
+
+```sh
+coleo-client arms status atlas
+coleo-client arms prompt atlas "Summarize the failing tests"
+coleo-client arms watch atlas
+```
+
+`arms watch ID` replaces the retired `--terminal tmux` option.
+`arms list` prints one snapshot. Use `arms list --watch` for repeated snapshots.
+**Ctrl+C** stops watching. If no compatible host appears, ask the operator to
+[check the Arm Host service](./cli#diagnose-a-missing-host).
+
+## Use in scripts
+
+Use `--json` for structured output and `--no-input` to explicitly disable spawn
+prompts. JSON mode and redirected input or output also disable automatic prompts.
+The spawn example below creates and starts an arm.
+
+```sh
+coleo-client arms spawn --no-input --name build-01 --workdir /srv/project --json
+coleo-client arms list --json
+coleo-client arms list --watch --json
+```
+
+One-shot arm commands return a versioned JSON object; watch and tail commands
+write one JSON object per line. Check the exit code: `0` means success, `1`
+indicates an input or request error, and `2` can indicate a partial result or
+conflict. If creation succeeded but startup was uncertain, check
+`coleo-client arms status ID` before retrying.
