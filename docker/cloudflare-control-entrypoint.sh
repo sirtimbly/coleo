@@ -44,13 +44,14 @@ restore_state() {
     return
   fi
 
-  if aws s3 ls "s3://${COLEO_R2_BUCKET}/${R2_PREFIX}/" >/dev/null 2>&1; then
+  if [[ "$R2_PREFIX" == control-migrated ]] || aws s3 ls "s3://${COLEO_R2_BUCKET}/${R2_PREFIX}/" >/dev/null 2>&1; then
     aws s3 sync "s3://${COLEO_R2_BUCKET}/${R2_PREFIX}/" "$COLEO_DIR/" \
       --exclude "qdrant/storage/*"
   else
     # One-time compatibility path for workspaces created by the combined image.
     aws s3 sync "s3://${COLEO_R2_BUCKET}/" "$COLEO_DIR/" \
-      --exclude "agent/*" --exclude "control/*" --exclude "qdrant/storage/*" || true
+      --exclude "agent/*" --exclude "control/*" --exclude "migration/*" --exclude "control-migrated/*" \
+      --exclude "qdrant/storage/*" || true
   fi
 }
 
@@ -92,8 +93,79 @@ snapshot_qdrant() {
   echo "Saved Qdrant snapshot ${snapshot_name}"
 }
 
+# The previous image can still sync control/ during shutdown. Never upload a
+# replacement DB there, or mix its WAL and search snapshot with the import.
+restore_control() {
+  if [[ -z "${COLEO_R2_BUCKET:-}" || "$R2_PREFIX" != control || -z "${COLEO_TENANT_SLUG:-}" ]]; then
+    restore_state
+    return
+  fi
+  local flags request id stage mode checksum bucket="s3://${COLEO_R2_BUCKET}"
+  export COLEO_PUBLIC_API_URL="${COLEO_PUBLIC_API_URL:-https://${COLEO_TENANT_SLUG}.coleo.app}"
+  flags=$(aws s3api list-objects-v2 --bucket "$COLEO_R2_BUCKET" --prefix migration/flags/ \
+    --query 'Contents[].Key' --output text | tr '\t' '\n')
+  if grep -Fxq migration/flags/active <<<"$flags"; then
+    R2_PREFIX=control-migrated
+    restore_state
+    test -s "$COLEO_DIR/coleo.db"
+    return
+  fi
+  restore_state
+  # Advertise the destination identity during the ordinary periodic sync.
+  printf '%s' "$COLEO_TENANT_SLUG" > "$COLEO_DIR/.migration-v1"
+  printf '%s' "$COLEO_TENANT_SLUG" > "$COLEO_DIR/.migration-v2"
+  if ! grep -Fxq migration/flags/request <<<"$flags"; then return; fi
+  if grep -Fxq migration/flags/failed <<<"$flags"; then return; fi
+  request=$(aws s3 cp "$bucket/migration/flags/request" -)
+  if [[ "$request" =~ ^([a-z0-9-]+)/([a-f0-9-]{36})/(fresh|overwrite)/([a-f0-9]{64})$ ]]; then
+    [[ "${BASH_REMATCH[1]}" == "$COLEO_TENANT_SLUG" ]] || exit 1
+    id=${BASH_REMATCH[2]}
+    mode=${BASH_REMATCH[3]}
+    checksum=${BASH_REMATCH[4]}
+    stage=$(mktemp -d)
+    aws s3 sync "$bucket/migration/$id/" "$stage/parts/" --only-show-errors
+    cat "$stage"/parts/[0-9][0-9][0-9][0-9] > "$stage/archive"
+    rm -rf "$stage/parts"
+    # Keep provider and platform credentials out of the import process.
+    if ! env -i PATH="$PATH" HOME="$stage" COLEO_PUBLIC_API_URL="$COLEO_PUBLIC_API_URL" \
+        bun --no-env-file server/src/cli/reef-archive.ts \
+        "$stage" "$COLEO_DIR" "$checksum" "$mode"; then
+      printf '%s' "$request" | aws s3 cp - "$bucket/migration/flags/failed"
+      rm -rf "$stage"
+      echo "Import rejected. Keeping the original workspace." >&2
+      return
+    fi
+    mv "$COLEO_DIR" "$stage/original"
+    mv "$stage/restored" "$COLEO_DIR"
+  else
+    id=${request#*/}
+    id=${id%/overwrite}
+    if [[ ! "$id" =~ ^[a-f0-9-]{36}$ ]]; then
+      echo "Invalid migration request for this workspace" >&2
+      exit 1
+    fi
+    # Operator requests without explicit consent never authorize replacement.
+    case "$request" in
+      "$COLEO_TENANT_SLUG/$id")
+        bun -e 'import {assertFreshControl} from "./server/src/cli/ops-migration"; assertFreshControl(process.env.COLEO_DIR)'
+        ;;
+      "$COLEO_TENANT_SLUG/$id/overwrite") ;;
+      *) echo "Invalid migration request for this workspace" >&2; exit 1 ;;
+    esac
+    stage=$(mktemp -d)
+    aws s3 sync "$bucket/migration/$id/" "$stage/bundle/" --only-show-errors
+    mv "$COLEO_DIR" "$stage/original"
+    bun server/src/cli/ops.ts --dir "$COLEO_DIR" migrate restore "$stage/bundle"
+  fi
+  mkdir -p "$QDRANT_STORAGE_DIR"
+  R2_PREFIX=control-migrated
+  aws s3 cp "$COLEO_DIR/" "$bucket/$R2_PREFIX/" --recursive --only-show-errors
+  printf '%s' "$request" | aws s3 cp - "$bucket/migration/flags/active"
+  rm -rf "$stage"
+}
+
 configure_r2
-restore_state
+restore_control
 rm -f "$COLEO_DIR/run/indexer.pid"
 
 if [[ -n "${COLEO_API_KEY:-}" ]]; then

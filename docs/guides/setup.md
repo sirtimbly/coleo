@@ -10,6 +10,9 @@ server, or adds an Arm Host. It preserves existing runtime files and records its
 progress so you can resume after fixing a failed check. `setup` remains an alias
 for `init`.
 
+Moving an existing installation? [Migrate to a fresh server or coleo.app](./migration)
+before running setup on the destination.
+
 ## Install the operations tool
 
 For a release containing `coleo-ops`, use the [component installer](./installation):

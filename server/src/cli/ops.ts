@@ -9,6 +9,7 @@ import { choose } from "./ops-prompts";
 import { formatSetupFailure, formatSetupSuccess, reportHealthProgress } from "./ops-output";
 import { resolveOpsSelection, inspectOpsConfig, inspectOpsStatus, formatOpsStatus } from "./ops-inspect";
 import { ensureProjectDefaults } from "./project-defaults";
+import { registerMigration } from "./ops-migration-command";
 import type { OpsOptions, SetupResult } from "./ops-setup";
 import type { OpsHealth } from "./ops-health";
 
@@ -78,6 +79,7 @@ export function createOpsProgram(signal: AbortSignal): Command {
       if (options.json) console.log(JSON.stringify(result));
       else for (const entry of result.entries) console.log(`${entry.name.padEnd(20)} ${entry.value || "(unset)"}${options.showOrigin ? `  [${entry.origin}]` : ""}`);
     });
+  registerMigration(program, signal);
   program.command("init").alias("setup").description("Initialize a workspace, client connection, or Arm Host")
     .option("--clients <clients>", "Comma-separated optional clients: tui, web, macos; cli is always included")
     .option("--client <client>", "Compatibility alias for --clients")
@@ -122,6 +124,7 @@ if (import.meta.main) {
       const result = { schemaVersion: 1, ok: false, error: message,
         ...(error instanceof SetupFailure ? error.result : {}),
         nextCommand: error instanceof SetupFailure ? error.result.nextCommands[0]
+          : process.argv.includes("migrate") ? "coleo-ops migrate --help"
           : `coleo-ops --dir ${JSON.stringify(resolve(program.opts().dir || process.env.COLEO_DIR || ".coleo"))} doctor --wait` };
       if (process.argv.includes("--json")) console.log(JSON.stringify(result));
       else {
