@@ -370,7 +370,6 @@ class ApiClient {
           id: string;
           name: string;
           status: string;
-          domain: string;
           currentTask?: string;
           lastActivity?: string;
           lastHeartbeat?: string;
@@ -1891,7 +1890,6 @@ export interface ArmTemplateSummary {
   filename: string;
   name: string;
   description: string;
-  domain: string;
   harness: string;
   contextBudget: number;
   provider?: string;
@@ -2013,7 +2011,6 @@ export interface AgentProviderStatus {
 export interface Arm {
   id: string;
   name: string;
-  domain: string;
   harness: string;
   status: 'idle' | 'busy' | 'paused' | 'planning_blocked' | 'error' | 'stopped' | 'starting' | 'running';
   contextBudget: number;
@@ -2046,7 +2043,6 @@ export interface Arm {
 
 export interface SpawnArmRequest {
   name?: string;
-  domain?: string;
   template?: string;
   workdir?: string;
   provider?: string;
@@ -2138,7 +2134,6 @@ export interface GardenSceneBrain {
 export interface GardenSceneArm {
   id: string;
   label: string;
-  domain: string | null;
   position: GardenVec3;
   legacyStatus: string;
   lifecycleState: string | null;

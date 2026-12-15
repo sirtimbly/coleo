@@ -126,7 +126,6 @@ export function registerStatusCommand(program: Command): void {
             id: string;
             name: string;
             status: string;
-            domain: string;
             currentTask?: string;
             lastHeartbeat?: string;
             health: string;
@@ -222,7 +221,7 @@ export function registerStatusCommand(program: Command): void {
                     : arm.health === "stuck"
                       ? "✗"
                       : "△";
-              console.log(`    ${healthIcon} ${arm.name} (${arm.domain})`);
+              console.log(`    ${healthIcon} ${arm.name}`);
               console.log(`      Status: ${arm.status} | Health: ${arm.health}`);
               if (arm.currentTask) {
                 console.log(`      Task: ${arm.currentTask}`);

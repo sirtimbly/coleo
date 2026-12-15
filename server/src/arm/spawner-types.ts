@@ -21,6 +21,4 @@ export interface SpawnOptions {
   provider?: string;
   /** Model name (e.g., "claude-sonnet-4", "gpt-5.1-codex") */
   model?: string;
-  /** Domain of expertise (e.g., "frontend", "backend", "testing") */
-  domain?: string;
 }

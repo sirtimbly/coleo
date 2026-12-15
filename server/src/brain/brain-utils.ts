@@ -160,36 +160,6 @@ export function stripTerminalArtifacts(text: string): string {
 }
 
 /**
- * Get file patterns an arm with a given domain would be interested in
- */
-export function getDomainPatterns(domain: string): string[] {
-	const patterns: Record<string, string[]> = {
-		frontend: [
-			"src/components/**",
-			"src/web/**",
-			"*.css",
-			"*.scss",
-			"*.tsx",
-			"*.ts",
-		],
-		backend: ["src/api/**", "src/services/**", "src/db/**", "*.ts"],
-		testing: ["**/*.test.*", "**/*.spec.*", "e2e/**", "__tests__/**"],
-		docs: ["*.md", "docs/**", "README*"],
-		architect: [
-			"src/**",
-			"*.toml",
-			"*.json",
-			"AGENTS.md",
-			"docs/architecture/**",
-		],
-		devops: ["Dockerfile", ".github/**", "*.yml", "*.yaml", "infra/**"],
-		general: ["src/**", "*.ts", "*.md"],
-	};
-
-	return patterns[domain] ?? patterns["general"] ?? [];
-}
-
-/**
  * Check if a harness state indicates active work
  */
 export function isActiveHarnessState(state: string): boolean {

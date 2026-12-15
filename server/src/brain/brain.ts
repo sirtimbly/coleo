@@ -69,7 +69,6 @@ import {
 } from "./blocked-task-workflow";
 import {
 	stripTerminalArtifacts,
-	getDomainPatterns,
 	isActiveHarnessState,
 	toEpochMs,
 	extractMessageTimestampMs,
@@ -554,7 +553,6 @@ export class Brain {
 	private async getArmFromApi(armId: string): Promise<{
 		id: string;
 		name: string;
-		domain: string;
 		harness: string;
 		status: string;
 		pid?: number;
@@ -570,7 +568,6 @@ export class Brain {
 			arm: {
 				id: string;
 				name: string;
-				domain: string;
 				harness: string;
 				status: string;
 				pid?: number;
@@ -590,7 +587,6 @@ export class Brain {
 		Array<{
 			id: string;
 			name: string;
-			domain: string;
 			harness: string;
 			status: string;
 			pid?: number;
@@ -611,7 +607,6 @@ export class Brain {
 			arms: Array<{
 				id: string;
 				name: string;
-				domain: string;
 				harness: string;
 				status: string;
 				pid?: number;
@@ -1402,7 +1397,6 @@ export class Brain {
 		// Build context for LLM
 		const armContexts = Array.from(this.arms.values()).map((arm) => ({
 			name: arm.name,
-			domain: (arm as Arm & { domain?: string }).domain || "general",
 			status: arm.status,
 		}));
 
@@ -5623,7 +5617,6 @@ Report findings using bug resolution workflow.`;
 			name: arm.name,
 			pid: arm.pid ?? null,
 			status: arm.status,
-			domain: arm.domain,
 			harness: arm.harness,
 		}));
 
@@ -5725,7 +5718,6 @@ Report findings using bug resolution workflow.`;
 					pid: arm.pid,
 					startedAt: new Date(),
 				};
-				(trackedArm as Arm & { domain?: string }).domain = arm.domain;
 				this.arms.set(trackedArm.id, trackedArm);
 				// Record detection time for grace period calculation
 				this.armDetectionTimes.set(trackedArm.id, new Date());
@@ -6098,14 +6090,13 @@ Report findings using bug resolution workflow.`;
 		this.log(`Checking ${idleArms.length} idle arm(s) for work...`);
 
 		for (const arm of idleArms) {
-			const armDomain = (arm as Arm & { domain?: string }).domain || "general";
 			const isApi = await this.isApiHarness(arm.id);
 			const availableTasks = this.getAvailableTasksForArm(taskSnapshot, arm.id);
 
 			// Skip API harnesses if API server is unavailable
 			if (isApi && !apiAvailable) {
 				this.log(
-					`Arm ${arm.id} [${armDomain}]: API harness, API server unavailable, skipping prompt`,
+					`Arm ${arm.id}: API harness, API server unavailable, skipping prompt`,
 				);
 				continue;
 			}
@@ -6121,7 +6112,7 @@ Report findings using bug resolution workflow.`;
 					(Date.now() - detectionTime.getTime()) / 1000 / 60;
 				if (detectedMinutesAgo < gracePeriod && availableTasks.length === 0) {
 					this.log(
-						`Arm ${arm.id} [${armDomain}]: recently detected (${detectedMinutesAgo.toFixed(1)}m ago, grace period: ${gracePeriod}m), skipping prompt`,
+						`Arm ${arm.id}: recently detected (${detectedMinutesAgo.toFixed(1)}m ago, grace period: ${gracePeriod}m), skipping prompt`,
 					);
 					continue;
 				}
@@ -6132,20 +6123,20 @@ Report findings using bug resolution workflow.`;
 				const harnessState = await this.getArmHarnessState(arm.id);
 				if (!harnessState) {
 					this.log(
-						`Arm ${arm.id} [${armDomain}]: Cannot get harness state, skipping prompt`,
+						`Arm ${arm.id}: Cannot get harness state, skipping prompt`,
 					);
 					continue;
 				}
 				if (!harnessState.hasSession) {
 					this.log(
-						`Arm ${arm.id} [${armDomain}]: No active session (zombie?), marking as stopped`,
+						`Arm ${arm.id}: No active session (zombie?), marking as stopped`,
 					);
 					await this.syncArmStatus(arm.id, "stopped");
 					continue;
 				}
 				if (harnessState.state === "stopped" || harnessState.state === "dead") {
 					this.log(
-						`Arm ${arm.id} [${armDomain}]: Harness state is ${harnessState.state}, marking as stopped`,
+						`Arm ${arm.id}: Harness state is ${harnessState.state}, marking as stopped`,
 					);
 					await this.syncArmStatus(arm.id, "stopped");
 					continue;
@@ -6160,7 +6151,7 @@ Report findings using bug resolution workflow.`;
 						: null;
 					if (!activity || activity.recent) {
 						this.log(
-							`Arm ${arm.id} [${armDomain}]: harness state is "${harnessState.state}"${activity?.reason ? ` with ${activity.reason}` : ""}, skipping idle prompt`,
+							`Arm ${arm.id}: harness state is "${harnessState.state}"${activity?.reason ? ` with ${activity.reason}` : ""}, skipping idle prompt`,
 						);
 						if (arm.status !== "busy") {
 							await this.syncArmStatus(arm.id, "busy");
@@ -6168,7 +6159,7 @@ Report findings using bug resolution workflow.`;
 						continue;
 					}
 					this.log(
-						`Arm ${arm.id} [${armDomain}]: harness reports "${harnessState.state}" but no event or message progress was recorded for ${activity.staleMinutes}m; treating it as stale`,
+						`Arm ${arm.id}: harness reports "${harnessState.state}" but no event or message progress was recorded for ${activity.staleMinutes}m; treating it as stale`,
 					);
 				}
 			}
@@ -6181,7 +6172,7 @@ Report findings using bug resolution workflow.`;
 					(smContext.state === "task_assigned" || smContext.state === "working")
 				) {
 					this.log(
-						`Arm ${arm.id} [${armDomain}]: state machine says "${smContext.state}", skipping prompt`,
+						`Arm ${arm.id}: state machine says "${smContext.state}", skipping prompt`,
 					);
 					continue;
 				}
@@ -6194,7 +6185,7 @@ Report findings using bug resolution workflow.`;
 			);
 			if (recentSignal.recent && availableTasks.length === 0) {
 				this.log(
-					`Arm ${arm.id} [${armDomain}]: ${recentSignal.reason || "recent activity"}, skipping prompt`,
+					`Arm ${arm.id}: ${recentSignal.reason || "recent activity"}, skipping prompt`,
 				);
 				continue;
 			}
@@ -6202,7 +6193,7 @@ Report findings using bug resolution workflow.`;
 			if (availableTasks.length > 0) {
 				// There are tasks available - prompt the arm to fetch its assignment
 				this.log(
-					`Arm ${arm.id} [${armDomain}]: ${availableTasks.length} task(s) available, prompting to check instructions...`,
+					`Arm ${arm.id}: ${availableTasks.length} task(s) available, prompting to check instructions...`,
 				);
 
 				const promptSuccess = await this.promptArmForAvailableTasks(
@@ -6219,14 +6210,12 @@ Report findings using bug resolution workflow.`;
 			} else {
 				// No tasks available - arm should wait for file watcher notifications
 				this.log(
-					`Arm ${arm.id} [${armDomain}]: No pending tasks, waiting for file changes...`,
+					`Arm ${arm.id}: No pending tasks, waiting for file changes...`,
 				);
 
 				// Log that arm is idle but monitoring
 				this.logActivity("brain", "arm_waiting", arm.id, {
 					reason: "no_pending_tasks",
-					domain: armDomain,
-					watchingPatterns: getDomainPatterns(armDomain),
 				});
 			}
 		}
@@ -6263,12 +6252,7 @@ Report findings using bug resolution workflow.`;
 
 		const arm = this.arms.get(armId);
 		const armName = arm?.name || armId;
-		const armDomain =
-			(arm as (Arm & { domain?: string }) | undefined)?.domain || "general";
 		const taskCount = availableTasks.length;
-		const domainMatchCount = availableTasks.filter(
-			(task) => !task.domain || task.domain === armDomain,
-		).length;
 
 		let sessionReset = false;
 		if (options?.resetSession) {
@@ -6293,8 +6277,6 @@ Report findings using bug resolution workflow.`;
 			this.logActivity("brain", "arm_prompted", armId, {
 				reason: options?.reason || "tasks_available",
 				taskCount,
-				domainMatchCount,
-				domain: armDomain,
 				sessionReset,
 			});
 		}
@@ -6859,12 +6841,9 @@ Report findings using bug resolution workflow.`;
 					)
 					.join("\n\n---\n\n");
 
-				const armDomain =
-					(arm as Arm & { domain?: string }).domain || "general";
 				const systemPrompt =
 					await this.templates.loadArmOutputProcessorSystemPrompt({
 						armName: arm.name,
-						armDomain,
 						pendingTasks: this.state.pendingTasks,
 						taskSnapshot: taskSnapshot || "none",
 					});
@@ -7487,7 +7466,6 @@ Report findings using bug resolution workflow.`;
 		this.log(`Checking ${busyArms.length} busy arm(s) for stuck state...`);
 
 		for (const arm of busyArms) {
-			const armDomain = (arm as Arm & { domain?: string }).domain || "general";
 
 			// First, check harness state via API - this is more reliable than PTY log parsing
 			// especially for API harness arms (opencode-api)
@@ -7675,7 +7653,6 @@ Report findings using bug resolution workflow.`;
 			// Analyze if the arm is stuck
 			const analysis = await this.stuckArmAnalyzer.analyze(
 				arm.name,
-				armDomain,
 				recentOutput,
 				currentTaskDescription,
 			);
@@ -10044,7 +10021,6 @@ ${originalTask.id}`;
 					? new Date(row.lastActivityAt)
 					: undefined,
 			};
-			(arm as Arm & { domain?: string }).domain = row.domain;
 			this.arms.set(arm.id, arm);
 			if (!previouslyTracked.has(arm.id)) {
 				this.armDetectionTimes.set(arm.id, new Date());

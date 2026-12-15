@@ -38,7 +38,7 @@ export function DashboardFleet({ arms, hosts, analysis, loading, stale, analysis
       {group.arms.map((arm) => {
         const activity = analysisStale ? undefined : observed.get(arm.id);
         return <button key={arm.id} type="button" onClick={() => onOpenArm(arm.id)} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded px-3 py-2 text-left hover:bg-secondary/50">
-          <div className="min-w-0 flex-1"><p className="text-sm font-medium break-words">{arm.name}</p><p className="text-xs text-muted-foreground break-words">{arm.currentTaskSubject || arm.currentBugTitle || arm.domain || arm.harness}</p></div>
+          <div className="min-w-0 flex-1"><p className="text-sm font-medium break-words">{arm.name}</p><p className="text-xs text-muted-foreground break-words">{arm.currentTaskSubject || arm.currentBugTitle || arm.harness}</p></div>
           <div className="text-xs text-right"><p className={activity?.state === 'error' ? 'text-danger' : activity?.hasPermissionPending || activity?.state === 'silent' || activity?.state === 'looping' ? 'text-warning' : 'text-muted-foreground'}>{stale ? 'Last reported: ' : ''}{arm.status} · {activity?.hasPermissionPending ? 'Permission needed' : activity?.state.replaceAll('_', ' ') ?? 'Activity unverified'}</p><p className="text-muted-foreground">Heartbeat: {formatDashboardAge(arm.lastHeartbeat, now)}</p></div>
         </button>;
       })}

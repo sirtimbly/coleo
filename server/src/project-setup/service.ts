@@ -12,17 +12,7 @@ import { findUnplannedPhases, insertPhaseDeliverables, phaseDeliverablesSchema }
 import { BrainTemplateManager } from "../brain/template-manager";
 
 export const CANONICAL_PLAN_PATH = ".project/plan.md";
-export const DEFAULT_ARM_TEMPLATE = `arm:
-  name: new-arm
-  domain: general
-  harness: opencode-api
-
-context:
-  budget: 300000
-
-personality:
-  traits: Thoughtful, practical, and curious.
-`;
+export { DEFAULT_ARM_TEMPLATE } from "../config/default-arm-templates";
 export const DEFAULT_PLAN_TEMPLATE = `# Project Plan
 
 Describe what you want to build, who it is for, and the important constraints. You can write prose or a checklist; Coleo will organize the plan and add task checkboxes without losing your commentary.

@@ -48,7 +48,6 @@ export interface ArmState {
   armId: string;
   agentId: string;
   name: string;
-  domain: string;
   harness: string;
   status: ArmStatus;
   pid: number | null;
@@ -70,7 +69,6 @@ export interface SpawnArmCommand {
   requestId: string;
   armId: string;
   name: string;
-  domain: string;
   harness: string;
   provider?: string;
   model?: string;

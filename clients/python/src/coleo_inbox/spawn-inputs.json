@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "template": {
+      "type": "string"
+    },
+    "harness": {
+      "type": "string",
+      "enum": [
+        "opencode-api"
+      ]
+    },
+    "provider": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "workdir": {
+      "type": "string"
+    },
+    "initialPrompt": {
+      "type": "string"
+    },
+    "agentId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "additionalProperties": false
+}

@@ -324,7 +324,6 @@ export function createConfigRoutes() {
           arms.push({
             filename,
             name: parsed.arm?.name || filename.replace('.toml', ''),
-            domain: parsed.arm?.domain || 'unknown',
             harness: parsed.arm?.harness || 'opencode-api',
             budget: parsed.context?.budget,
           });
@@ -333,7 +332,6 @@ export function createConfigRoutes() {
           arms.push({
             filename,
             name: filename.replace('.toml', ''),
-            domain: 'unknown',
             harness: 'unknown',
           });
         }

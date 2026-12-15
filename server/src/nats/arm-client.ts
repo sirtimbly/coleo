@@ -200,7 +200,6 @@ export class ArmClient {
     armId: string,
     options: {
       name: string;
-      domain: string;
       harness: string;
       provider?: string;
       model?: string;

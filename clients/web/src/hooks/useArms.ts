@@ -12,7 +12,6 @@ import { useToast } from '@/hooks/useToast';
 // Types
 interface CreateArmVariables {
   name: string;
-  domain: string;
   harness: string;
   contextBudget?: number;
   config?: JsonObject;

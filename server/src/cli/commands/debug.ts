@@ -32,7 +32,7 @@ export function registerDebugCommands(program: Command): void {
           ? `Using model: ${config.model || "Codex CLI default"}\n`
           : "No Brain model configured. Using fallback processing.\n");
 
-        let availableArms: Array<{ name: string; domain: string; status: string }> = [];
+        let availableArms: Array<{ name: string; status: string }> = [];
         let pendingTasks = 0;
         let recentActivity: string[] = [];
 
@@ -42,10 +42,10 @@ export function registerDebugCommands(program: Command): void {
           const arms = db
             .query(
               `
-            SELECT name, domain, status FROM arms WHERE status != 'stopped' LIMIT 10
+            SELECT name, status FROM arms WHERE status != 'stopped' LIMIT 10
           `,
             )
-            .all() as Array<{ name: string; domain: string; status: string }>;
+            .all() as Array<{ name: string; status: string }>;
           if (arms.length > 0) {
             availableArms = arms;
           }
@@ -76,7 +76,7 @@ export function registerDebugCommands(program: Command): void {
         if (options.mockArms) {
           availableArms = options.mockArms.split(",").map((pair) => {
             const [name, status] = pair.split(":");
-            return { name: name || "unknown", domain: "general", status: status || "idle" };
+            return { name: name || "unknown", status: status || "idle" };
           });
         }
 
@@ -228,8 +228,8 @@ export function registerDebugCommands(program: Command): void {
 
         const mockContext = {
           availableArms: [
-            { name: "Xenix", domain: "backend", status: "busy" },
-            { name: "Portia", domain: "frontend", status: "idle" },
+            { name: "Xenix", status: "busy" },
+            { name: "Portia", status: "idle" },
           ],
           pendingTasks: 3,
           recentActivity: ["brain started", "arm spawned"],

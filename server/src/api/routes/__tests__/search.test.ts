@@ -201,7 +201,7 @@ describe("search routes", () => {
       });
     });
 
-    it("finds arms via name/harness/domain matching", async () => {
+    it("finds arms via name and harness matching", async () => {
       const response = await app.request("/api/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

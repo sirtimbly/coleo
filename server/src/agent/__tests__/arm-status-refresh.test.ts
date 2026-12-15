@@ -35,7 +35,6 @@ describe("ArmAgent status refresh", () => {
 		internals.managedArms.set("arm-1", {
 			armId: "arm-1",
 			name: "Arm One",
-			domain: "general",
 			harnessName: "opencode-api",
 			harness: {
 				getState: async () => "idle",
@@ -81,7 +80,6 @@ describe("ArmAgent status refresh", () => {
 		internals.managedArms.set("arm-1", {
 			armId: "arm-1",
 			name: "Arm One",
-			domain: "general",
 			harnessName: "opencode-api",
 			harness: {
 				sendPrompt: async (_session: unknown, _prompt: string, options: unknown) => {

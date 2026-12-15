@@ -123,7 +123,7 @@ coleo config arms
 vim ./.coleo/arms/default.toml
 
 # Edit a Spawn Arm template
-vim ./.coleo/templates/balanced.yml
+vim ./.coleo/templates/compact.yml
 ```
 
 ---
@@ -685,7 +685,7 @@ alias inbox="coleo mail inbox"
 
 ## Arm Configuration
 
-Arms can be configured via TOML files in `./.coleo/arms/` by default. Each file defines an arm's domain, personality, and context preferences.
+Run `coleo-client arms spawn` in a terminal to choose a template and host. The server reads YAML templates in `./.coleo/templates/` and legacy TOML files in `./.coleo/arms/`. Arms are general-purpose; task classification and history guide their work.
 
 ### Arm Config File Structure
 
@@ -694,10 +694,7 @@ Arms can be configured via TOML files in `./.coleo/arms/` by default. Each file 
 
 [arm]
 name = "my-arm"
-# Optional legacy focus hint; behavior is primarily driven by task classification
-# and history rather than static domains.
-domain = "frontend"  # general, frontend, backend, infrastructure, etc.
-harness = "opencode"  # Agent harness type
+harness = "opencode-api"
 
 [context]
 budget = 300000       # Max context tokens
@@ -717,26 +714,22 @@ core = [
 ]
 ```
 
-### Legacy Domain Types
-
-These domains were used as coarse focus hints for arms. In the current design, arms are general-purpose and behavior is primarily guided by task classification and history.
-
-| Domain           | Description                      |
-| ---------------- | -------------------------------- |
-| `general`        | Full-stack, handles any task     |
-| `frontend`       | UI/UX, React, CSS, accessibility |
-| `backend`        | APIs, databases, services        |
-| `infrastructure` | DevOps, CI/CD, deployment        |
-| `testing`        | Test infrastructure, QA          |
-| `architect`      | Code review, patterns, decisions |
-
 ### Default Arm Configuration
 
-Initialization writes a single starter config:
+Choose **Server defaults** in `coleo-client arms spawn` to use the server's settings.
+Fresh installations also include **Compact** in `.coleo/templates/compact.yml`:
 
-```bash
-./.coleo/arms/default.toml
+```yaml
+name: Compact
+description: Use a 64,000-token context budget.
+context:
+  budget: 64000
 ```
+
+Copy the file under a new name to make your own preset. Change `name` and `description`
+for the picker. To pin a model, add top-level `provider` and `model` keys with IDs
+available on your arm host. Otherwise the arm inherits the server's model settings.
+Existing installations keep their templates; you can add the example above manually.
 
 ### Managing Arm Configs
 
@@ -758,8 +751,8 @@ coleo config arms remove my-arm
 
 ```bash
 # Spawn using a saved configuration
-coleo arm spawn --name my-arm --config my-arm
+coleo-client arms spawn --name my-arm --template compact --interactive
 
 # Override config values at spawn time
-coleo arm spawn -n specialist --domain backend --workdir ~/api
+coleo-client arms spawn -n worker --workdir /srv/api
 ```

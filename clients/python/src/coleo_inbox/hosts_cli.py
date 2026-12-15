@@ -22,7 +22,7 @@ async def run_hosts(args, api, output, family="hosts"):
         if args[:1] == ["edit"]:
             parser = Parser(prog="coleo-client harnesses edit")
             parser.add_argument("id", type=nonblank)
-            for key in ("name", "provider", "model", "domain"):
+            for key in ("name", "provider", "model"):
                 parser.add_argument("--" + key, type=nonblank)
             if "--help" in args or "-h" in args:
                 print(parser.format_help(), file=output.stdout)
@@ -30,7 +30,7 @@ async def run_hosts(args, api, output, family="hosts"):
             options = parser.parse_args(args[1:])
             body = {key: value for key, value in vars(options).items() if key != "id" and value is not None}
             if not body:
-                raise ValueError("Provide a field to edit: --name, --provider, --model, --domain")
+                raise ValueError("Provide a field to edit: --name, --provider, --model")
             output.emit("harnesses.edit", checked(await api.request("/api/arms/" + encoded(options.id), body, method="PATCH")))
             return 0
         if args[:1] in (["pause"], ["resume"]):

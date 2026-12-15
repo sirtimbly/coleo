@@ -1,5 +1,7 @@
 """Arm operations against the selected API, including explicit partial results."""
 from .activity_cli import signature, tail_transcript, transcript_options, transcript_params
+from .cli_forms import form_flags, use_form
+from .spawn_form import fill_spawn, spawn_flags
 from .remote_common import Parser, checked, encoded, integer, nonblank, polling_options, polls, records
 from .remote_names import name, suggestions
 
@@ -52,17 +54,24 @@ async def watch_messages(api, output, options, identifier):
     return 0
 
 
-async def spawn_arm(api, output, options):
-    identifier = options.name or name()
+async def spawn_arm(api, output, options, *, interactive=False):
     # A collection lookup avoids confusing authentication/transport failures with a missing ID.
-    existing = next((arm for arm in records(await api.request("/api/arms", params={"includeAll": "true"}), "arms")
-                     if arm.get("id") == identifier), None)
+    arms = records(await api.request("/api/arms", params={"includeAll": "true"}), "arms")
+    if interactive:
+        try:
+            if not await fill_spawn(api, output.console, options, arms):
+                output.console.print("Cancelled.")
+                return 0
+        except EOFError:
+            output.console.print("Cancelled.")
+            return 130
+    identifier = options.name or name()
+    existing = next((arm for arm in arms if arm.get("id") == identifier), None)
     if existing and existing.get("status") != "stopped" and not options.recover:
         raise ValueError(f"Arm {identifier} already exists; kill it first or use --recover")
     fields = {key: value for key, value in {
         "name": identifier, "workdir": options.workdir, "provider": options.provider,
         "model": options.model, "template": options.template, "harness": options.harness,
-        "domain": options.domain,
     }.items() if value is not None}
     created = False
     if not existing:
@@ -106,14 +115,9 @@ async def run_arms(args, api, output):
     names.add_argument("--count", "-c", type=integer(1, 100), default=10)
     names.add_argument("--stats", action="store_true")
     spawn = command("spawn")
-    spawn.add_argument("--name", "-n", type=nonblank)
-    spawn.add_argument("--workdir", "-w", type=nonblank,
-                       help="Path on the selected server/agent; default is resolved remotely")
-    spawn.add_argument("--prompt", "-p", type=nonblank)
-    spawn.add_argument("--harness", choices=("opencode-api",))
-    for flag in ("provider", "model", "template", "domain"):
-        spawn.add_argument("--" + flag, type=nonblank)
-    spawn.add_argument("--agent", "--agent-id", dest="agent_id", type=nonblank)
+    spawn.description = "Run without flags in a terminal for guided setup. Paths resolve on the remote host."
+    form_flags(spawn)
+    spawn_flags(spawn)
     spawn.add_argument("--recover", action="store_true")
     spawn.add_argument("--watch", action="store_true")
     polling_options(spawn)
@@ -153,7 +157,7 @@ async def run_arms(args, api, output):
     if op == "spawn":
         if not options.watch and (options.polls or options.once or options.interval_ms != 2000):
             raise ValueError("Polling options require --watch")
-        return await spawn_arm(api, output, options)
+        return await spawn_arm(api, output, options, interactive=use_form(options, output, bare=len(args) == 1))
     if op == "watch":
         return await watch_messages(api, output, options, options.id)
     if op in ("tail", "transcript"):

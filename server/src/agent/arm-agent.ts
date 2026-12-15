@@ -161,7 +161,6 @@ export interface ArmAgentOptions {
 interface ManagedArm {
   armId: string;
   name: string;
-  domain: string;
   harnessName: string;
   harness: AgentHarness;
   session: HarnessSession;
@@ -377,7 +376,7 @@ export class ArmAgent {
   }
 
   private async spawnValidatedArm(command: AgentCommand & { type: 'spawn' }): Promise<CommandResponse<SpawnResponse>> {
-    const { armId, name, domain, harness, provider, model, contextBudget, personality, convictions, workDir, initialPrompt } = command;
+    const { armId, name, harness, provider, model, contextBudget, personality, convictions, workDir, initialPrompt } = command;
 
     // Check if arm already exists
     if (this.managedArms.has(armId)) {
@@ -436,7 +435,6 @@ export class ArmAgent {
     const managedArm: ManagedArm = {
       armId,
       name,
-      domain,
       harnessName: harness,
       harness: harnessInstance,
       session,
@@ -917,7 +915,6 @@ export class ArmAgent {
               const managedArm: ManagedArm = {
                 armId,
                 name: armId, // We don't have the original name, use ID
-                domain: 'recovered', // Unknown domain
                 harnessName: 'opencode-api',
                 harness,
                 session,
@@ -971,7 +968,6 @@ export class ArmAgent {
       armId: arm.armId,
       agentId: this.agentId,
       name: arm.name,
-      domain: arm.domain,
       harness: arm.harnessName,
       status: arm.status,
       pid,

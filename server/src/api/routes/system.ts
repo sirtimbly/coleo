@@ -114,7 +114,6 @@ export function createSystemRoutes() {
       id: string;
       name: string;
       status: string;
-      domain: string;
       currentTask?: string;
       lastActivity?: string;
       lastHeartbeat?: string;
@@ -124,7 +123,7 @@ export function createSystemRoutes() {
     try {
       const arms = db.query(`
         SELECT 
-          id, name, status, domain, current_task,
+          id, name, status, current_task,
           last_activity_at, last_heartbeat, updated_at
         FROM arms 
         ORDER BY last_activity_at DESC
@@ -132,7 +131,6 @@ export function createSystemRoutes() {
         id: string;
         name: string;
         status: string;
-        domain: string;
         current_task: string | null;
         last_activity_at: string | null;
         last_heartbeat: string | null;
@@ -191,7 +189,6 @@ export function createSystemRoutes() {
           id: arm.id,
           name: arm.name,
           status: arm.status,
-          domain: arm.domain,
           currentTask: arm.current_task || undefined,
           lastActivity: arm.last_activity_at || undefined,
           lastHeartbeat: arm.last_heartbeat || undefined,

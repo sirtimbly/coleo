@@ -18,7 +18,6 @@ export interface BrainOptions {
 export interface TaskClaimContext {
 	armId: string;
 	taskId: string;
-	armDomain?: string;
 }
 
 export interface BugReportPayload {

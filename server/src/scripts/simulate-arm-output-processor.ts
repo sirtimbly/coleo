@@ -10,7 +10,6 @@ import { BrainTemplateManager } from "../brain/template-manager";
 interface CliOptions {
 	armId: string;
 	armName: string;
-	armDomain: string;
 	coleoDir: string;
 	pendingTasks: number;
 	taskSnapshot: string;
@@ -31,7 +30,6 @@ function printUsage(): void {
 Options:
   --arm-id <id>                Arm ID passed to processor (default: arm-sim)
   --arm-name <name>            Arm name passed to processor (default: arm-sim)
-  --arm-domain <domain>        Domain for template render (default: general)
   --coleo-dir <path>           Repo/coleo dir for template manager (default: cwd)
   --pending-tasks <n>          Pending tasks count for template (default: 0)
   --task-snapshot <text>       Task snapshot text for template (default: none)
@@ -52,7 +50,6 @@ function parseOptions(argv: string[]): CliOptions {
 	const options: CliOptions = {
 		armId: "arm-sim",
 		armName: "arm-sim",
-		armDomain: "general",
 		coleoDir: process.cwd(),
 		pendingTasks: 0,
 		taskSnapshot: "none",
@@ -80,11 +77,6 @@ function parseOptions(argv: string[]): CliOptions {
 			case "--arm-name":
 				if (!next) throw new Error("--arm-name requires a value");
 				options.armName = next;
-				i++;
-				break;
-			case "--arm-domain":
-				if (!next) throw new Error("--arm-domain requires a value");
-				options.armDomain = next;
 				i++;
 				break;
 			case "--coleo-dir":
@@ -164,7 +156,6 @@ async function loadSystemPrompt(
 	);
 	const systemPrompt = await templates.loadArmOutputProcessorSystemPrompt({
 		armName: options.armName,
-		armDomain: options.armDomain,
 		pendingTasks: options.pendingTasks,
 		taskSnapshot: taskSnapshot || "none",
 	});
@@ -225,7 +216,6 @@ async function main(): Promise<void> {
 		input: {
 			armId: options.armId,
 			armName: options.armName,
-			armDomain: options.armDomain,
 			pendingTasks: options.pendingTasks,
 			systemPromptSource,
 		},
