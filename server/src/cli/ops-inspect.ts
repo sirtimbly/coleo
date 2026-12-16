@@ -22,7 +22,7 @@ export interface OpsSelection {
   webExecutable?: string;
 }
 /** Shared effective target for status, doctor, and config inspection. No client stores are read. */
-export async function resolveOpsSelection(options: OpsOptions): Promise<OpsSelection> {
+export async function resolveOpsSelection(options: Partial<OpsOptions>): Promise<OpsSelection> {
   const workspace = discoverOpsWorkspace(options);
   process.env.COLEO_DIR = workspace.directory;
   const path = join(workspace.directory, "target.json");

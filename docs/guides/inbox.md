@@ -34,6 +34,16 @@ selected tasks**. Each task can also be handled on its own.
 | **Planning blocked** | Choose **Open planning gate** to inspect the blocker. If the plan needs an edit, follow [How planning works](./how-planning-works) and use **Save & check**. | The Brain checks readiness again. Archiving a planning notice does not clear the gate. |
 | **Decision requested** or **Check conflicting evidence** | Expand **Why this needs attention** and **Original messages** when available. Use **Reply to request** when offered. | The composer opens a reply to the original request. Sending a reply is different from explicitly resuming a blocked task. |
 
+### Bug investigations
+
+By default, a peer-validated bug investigation finishes without asking you to approve
+the findings. Arms can proceed with the fix. The bug stays open until it is resolved,
+and the fix follows its own review process.
+
+To review findings yourself, open **Brain → Bug investigations** and turn on
+**Require human approval for validated bug investigations**. The setting applies at
+the next peer validation. Existing approval requests still need a response.
+
 ## When to analyze mail
 
 Planning blockers, tasks marked as needing human input, and pending work

@@ -63,12 +63,19 @@ export function parseResolvedInboxView(value: unknown, expectedId?: string, clie
 export class InboxApi {
 	/** Bind authenticated API configuration, an injectable fetcher, and a bounded request timeout. */
 	constructor(private readonly config: ApiConfig = getApiConfig(), private readonly fetcher: InboxFetch = fetch, private readonly timeoutMs = 15_000) {}
-	/** Make a timed GET/POST request and convert transport and HTTP failures into safe Inbox errors. */
+	/** Record a human decision only against the task version the operator reviewed. */
+	async resolveBlocker(id: string, version: string, decision: string): Promise<unknown> {
+		return this.send(`/api/tasks/${encodeURIComponent(id)}`, "PATCH",
+			{ status: "pending", assignedTo: null, blockerDecision: decision }, { "X-Coleo-Expected-Version": version });
+	}
 	async request(path: string, body?: unknown): Promise<unknown> {
+		return this.send(path, body === undefined ? "GET" : "POST", body);
+	}
+	private async send(path: string, method: string, body?: unknown, headers?: Record<string, string>): Promise<unknown> {
 		let response: Response;
 		try {
 			response = await this.fetcher(`${this.config.apiUrl.replace(/\/$/, "")}${path}`, {
-				headers: this.config.headers, method: body === undefined ? "GET" : "POST",
+				headers: { ...this.config.headers, ...headers }, method, redirect: "error",
 				body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs),
 			});
 		} catch (error) { throw new InboxApiError(`Inbox API request failed (${error instanceof Error ? error.name : "network error"}). Check COLEO_API_URL and start the API server.`); }

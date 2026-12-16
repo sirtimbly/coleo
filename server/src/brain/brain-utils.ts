@@ -268,9 +268,22 @@ export function normalizeBugPriority(
 	}
 }
 
-/**
- * Map API task format to internal Task type
- */
+/** Match the structured identity written by createBugInvestigationTask, never a user-editable title alone. */
+export function isBugInvestigationTask(task: Task): boolean {
+	if (task.sourceType !== "discovery" || !task.sourceRef || !task.id.startsWith("bug-investigate-")) return false;
+	const notes = task.context?.notes;
+	if (!notes) return false;
+	try {
+		const context: unknown = JSON.parse(notes);
+		return !!context && typeof context === "object"
+			&& "investigationRequired" in context && context.investigationRequired === true
+			&& "bugId" in context && context.bugId === task.sourceRef;
+	} catch {
+		return false;
+	}
+}
+
+/** Map API task format to internal Task type. */
 export function mapApiTask(task: {
 	id: string;
 	subject: string;

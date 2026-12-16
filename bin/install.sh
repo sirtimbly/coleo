@@ -7,9 +7,12 @@ require_cmd() {
 }
 for cmd in curl uname mktemp chmod; do require_cmd "$cmd"; done
 version="${COLEO_VERSION:-latest}"
-args=("$@")
-for ((i=0; i<${#args[@]}; i++)); do
-  if [[ "${args[$i]}" == --version ]]; then version="${args[$((i+1))]:-}"; fi
+# Bash 3.2 treats an empty array as unset under nounset. Keep the positional arguments intact.
+for ((i=1; i<=$#; i++)); do
+  if [[ "${!i}" == --version ]]; then
+    next=$((i+1))
+    version="${!next:-}"
+  fi
 done
 normalize_version() {
   case "$1" in
@@ -25,7 +28,8 @@ if [[ "$version" == latest ]]; then
   version="${resolved##*/}"
   version=$(normalize_version "$version")
 fi
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ ]]; then
+version_pattern='^[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$'
+if [[ ! "$version" =~ $version_pattern ]]; then
   echo 'Invalid release version' >&2; exit 1
 fi
 case "$(uname -s)" in Darwin) os=darwin;; Linux) os=linux;; *) echo 'Unsupported OS' >&2; exit 1;; esac
@@ -47,4 +51,4 @@ else
 fi
 [[ "$actual" == "$expected" ]] || { echo 'Installer checksum mismatch' >&2; exit 1; }
 chmod 0755 "$tmp/$asset"
-"$tmp/$asset" "${args[@]}" --version "$version"
+"$tmp/$asset" "$@" --version "$version"

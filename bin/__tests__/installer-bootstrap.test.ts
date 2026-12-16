@@ -6,7 +6,12 @@ import { join, resolve } from 'node:path';
 
 const bootstrap = resolve(import.meta.dir, '../install.sh');
 
-async function fixture(args: string[], corrupt = false, envVersion = 'latest'): Promise<{ code: number; args: string; calls: string }> {
+async function fixture(
+  args: string[],
+  corrupt = false,
+  envVersion = 'latest',
+  pipe = false,
+): Promise<{ code: number; args: string; calls: string; stderr: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'coleo-bootstrap-'));
   try {
     const bin = join(dir, 'bin');
@@ -35,20 +40,22 @@ case "$url" in
   *) exit 1;;
 esac
 `, { mode: 0o755 });
-    const child = Bun.spawn(['bash', bootstrap, ...args], {
+    const child = Bun.spawn(['bash', ...(pipe ? ['-s', '--'] : [bootstrap]), ...args], {
+      stdin: pipe ? Bun.file(bootstrap) : 'ignore',
       env: { ...process.env, HOME: dir, TMPDIR: dir, FIXTURE: dir, COLEO_VERSION: envVersion,
         PATH: `${bin}:${process.env.PATH}` }, stdout: 'pipe', stderr: 'pipe',
     });
-    const code = await child.exited;
+    const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
     const invoked = await readFile(join(dir, 'args'), 'utf8').catch(() => '');
-    return { code, args: invoked, calls: await readFile(join(dir, 'calls'), 'utf8') };
+    const calls = await readFile(join(dir, 'calls'), 'utf8').catch(() => '');
+    return { code, args: invoked, calls, stderr };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
 describe('release bootstrap', () => {
   test('bare invocation resolves latest exactly once and pins the installer invocation', async () => {
     const result = await fixture([]);
-    expect(result.code).toBe(0);
+    expect({ code: result.code, stderr: result.stderr }).toEqual({ code: 0, stderr: '' });
     expect(result.args).toBe('--version\n1.2.3\n');
     expect(result.calls.split('\n').filter(line => line.endsWith('/latest'))).toHaveLength(1);
     expect(result.calls).toContain('/download/coleo-v1.2.3/coleo-installer-darwin-arm64');
@@ -62,6 +69,24 @@ describe('release bootstrap', () => {
     expect(result.calls).toContain('/download/coleo-v1.2.3/coleo-installer-darwin-arm64');
     expect(result.calls).toContain('/download/coleo-v1.2.3/SHA256SUMS');
   });
+  test('accepts the piped quickstart invocation and preserves an argument containing spaces', async () => {
+    const result = await fixture(
+      ['install', 'ops', '--version', '1.2.3', '--prefix', '/tmp/a path'],
+      false,
+      'latest',
+      true,
+    );
+    expect({ code: result.code, stderr: result.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(result.args).toBe('install\nops\n--version\n1.2.3\n--prefix\n/tmp/a path\n--version\n1.2.3\n');
+    expect(result.calls).not.toContain('/latest');
+  });
+  test('rejects a trailing version flag before downloading anything', async () => {
+    const result = await fixture(['install', 'ops', '--version']);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Invalid release version');
+    expect(result.calls).toBe('');
+    expect(result.args).toBe('');
+  });
   test('normalizes a canonical COLEO_VERSION environment tag', async () => {
     const result = await fixture(['client'], false, 'coleo-v1.2.3');
     expect(result.code).toBe(0);
@@ -72,6 +97,7 @@ describe('release bootstrap', () => {
   test('checksum failure prevents executing the downloaded installer', async () => {
     const result = await fixture(['client'], true);
     expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Installer checksum mismatch');
     expect(result.args).toBe('');
   });
 });

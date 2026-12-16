@@ -1,5 +1,7 @@
 /** Shared, browser-safe catalog. Controls describe the exact handler scope, not full feature parity. */
-export const BUILTIN_RESPONSIBILITIES = ["followups", "new-bugs", "task-state", "idle-work", "stalled", "blocked-review", "human-messages"] as const;
+export const BUILTIN_RESPONSIBILITIES = [
+  "followups", "new-bugs", "bug-investigation-review", "task-state", "idle-work", "stalled", "blocked-review", "human-messages",
+] as const;
 export type BuiltinResponsibility = typeof BUILTIN_RESPONSIBILITIES[number];
 export const SWARM_ACTION_IDS = ["stop_arm", "prompt_arm", "update_task", "comment_task", "log_discovery", "create_bug", "update_bug", "notify_human", "restart_dev_server", "preserve_git_work"] as const;
 export type SwarmActionId = typeof SWARM_ACTION_IDS[number];
@@ -9,7 +11,7 @@ export interface BrainResponsibilitySettings {
   swarmActionModes?: Partial<Record<SwarmActionId, ActionMode>>;
 }
 export function builtinEnabled(settings: BrainResponsibilitySettings, id: BuiltinResponsibility): boolean {
-  return settings.responsibilityEnabled?.[id] !== false;
+  return settings.responsibilityEnabled?.[id] ?? (id !== "bug-investigation-review");
 }
 export function validateResponsibilitySettings(settings: BrainResponsibilitySettings): void {
   for (const [field, keys, valid] of [
@@ -107,6 +109,19 @@ export const BRAIN_RESPONSIBILITIES: BrainResponsibility[] = [
     "templates": [
       "arm-output-processor-system-prompt.jinja"
     ]
+  },
+  {
+    "id": "bug-investigation-review",
+    "navLabel": "Bug investigations",
+    "title": "Review validated bug investigations",
+    "today": "An Arm investigates a reported bug and a second Arm checks its findings. By default, passing that check completes the investigation so work can continue without waiting for you.",
+    "builtinLabel": "Require human approval for validated bug investigations",
+    "scope": "Turn this on to send new peer-approved investigations to your Inbox for a decision. This does not change pending reviews, skip peer validation, or approve a fix.",
+    "fit": "The Brain uses the validator’s decision and the investigation’s link to the bug. JEV does not decide whether to request approval.",
+    "gap": "Completing an investigation does not close the bug. The fix still needs verification.",
+    "example": "An Arm reproduces a failed export and identifies the cause. If a peer confirms the findings, the investigation can finish immediately. If the peer disagrees, the investigation goes back to the queue.",
+    "actions": [],
+    "templates": ["human-task-completed.jinja"]
   },
   {
     "id": "existing-bugs",
