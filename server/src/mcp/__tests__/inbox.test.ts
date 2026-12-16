@@ -31,25 +31,41 @@ test("stdio Inbox uses the project server and sends its saved key only to that o
     await writeFile(join(runtime, "operator.json"), JSON.stringify({
       schemaVersion: 1, values: { apiUrl: project.url.origin, apiKey: "project-key" },
     }));
-    for (const server of [project.url.origin, other.url.origin]) {
+    const cases: { server: string; env: Record<string, string>; expected: string | null }[] = [
+      { server: project.url.origin, env: {}, expected: "project-key" },
+      { server: other.url.origin, env: {}, expected: null },
+      { server: other.url.origin, env: { COLEO_API_URL: project.url.origin }, expected: "project-key" },
+      { server: project.url.origin, env: { COLEO_API_URL: other.url.origin }, expected: null },
+      {
+        server: other.url.origin,
+        env: { COLEO_API_HOST: project.url.hostname, COLEO_API_PORT: project.url.port },
+        expected: "project-key",
+      },
+      {
+        server: project.url.origin,
+        env: { COLEO_API_URL: project.url.origin, COLEO_API_KEY: "explicit-key" },
+        expected: "explicit-key",
+      },
+    ];
+    for (const { server, env, expected } of cases) {
       await writeFile(join(runtime, "target.json"), JSON.stringify({ schemaVersion: 1, server }));
       const client = new Client({ name: "project", version: "1" });
       try {
         await client.connect(new StdioClientTransport({
-          command: process.execPath, args: [join(import.meta.dir, "../../cli/index.ts"), "mcp", "inbox"], cwd: root,
+          command: process.execPath, args: [join(import.meta.dir, "../../cli/index.ts"), "mcp", "inbox"], cwd: root, env,
         }));
         expect(await call(client, "list_blockers")).toEqual({ decisions: [] });
+        expect(requests.splice(0)).toEqual([expected]);
       } finally {
         await client.close();
       }
     }
-    expect(requests).toEqual(["project-key", null]);
   } finally {
     project.stop(true);
     other.stop(true);
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 15000);
 
 async function withInbox(run: (client: Client, root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "coleo-mcp-inbox-"));

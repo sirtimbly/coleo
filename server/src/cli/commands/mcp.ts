@@ -8,21 +8,23 @@ import { resolveOpsSelection } from "../ops-inspect";
 
 async function projectInbox(): Promise<InboxApi> {
   const config = getApiConfig();
-  if (process.env.COLEO_API_URL || process.env.COLEO_API_HOST || process.env.COLEO_API_PORT) {
-    return new InboxApi(config);
+  const envTarget = process.env.COLEO_API_URL || process.env.COLEO_API_HOST || process.env.COLEO_API_PORT;
+  if (!envTarget) {
+    const { server, config: operator } = await resolveOpsSelection({});
+    config.apiUrl = server;
+    if (operator.sources.apiKey !== "saved" && operator.values.apiKey) {
+      config.headers["X-API-Key"] = operator.values.apiKey;
+    }
   }
-  const { server, config: operator } = await resolveOpsSelection({});
-  if (operator.sources.apiKey === "saved") {
-    // A target.json override must never carry a different server's saved key.
+  if (!config.headers["X-API-Key"]) {
+    // Both environment and target.json overrides can select a different server.
     const saved = await readOperatorConfig();
     const origin = saved.apiUrl || `http://127.0.0.1:${saved.port || "8080"}`;
-    if (new URL(origin).origin === new URL(server).origin && saved.apiKey) {
+    if (saved.apiKey && new URL(origin).origin === new URL(config.apiUrl).origin) {
       config.headers["X-API-Key"] = saved.apiKey;
     }
-  } else if (operator.values.apiKey) {
-    config.headers["X-API-Key"] = operator.values.apiKey;
   }
-  return new InboxApi({ apiUrl: server, headers: config.headers });
+  return new InboxApi(config);
 }
 
 export function registerMcpCommands(program: Command): void {
