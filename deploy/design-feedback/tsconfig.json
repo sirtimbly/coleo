@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.json",
+  "files": ["worker-configuration.d.ts", "worker.ts", "__tests__/worker.test.ts"]
+}

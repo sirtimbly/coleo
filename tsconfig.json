@@ -1,5 +1,8 @@
 {
-  "exclude": ["src", "clients/web", "server/src/web", "src/scripts/workbench-demo/browser", "node_modules", "dist", "docs"],
+  "exclude": [
+    "src", "clients/web", "server/src/web", "src/scripts/workbench-demo/browser", "node_modules", "dist", "docs",
+    "deploy/design-feedback"
+  ],
   "compilerOptions": {
     // Environment setup & latest features
     "lib": ["ESNext"],

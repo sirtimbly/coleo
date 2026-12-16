@@ -66,7 +66,7 @@ export default {
     if (request.headers.get("Origin") !== ORIGIN) return reply(403);
     if (request.method === "OPTIONS") return reply(204);
     if (request.method !== "POST") return reply(405);
-    if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return reply(415);
+    if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") return reply(415);
     const ip = request.headers.get("CF-Connecting-IP");
     if (!ip || !env.TURNSTILE_SECRET || env.RECIPIENT.endsWith(".invalid")) return reply(503);
     try {

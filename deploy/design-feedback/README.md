@@ -26,5 +26,6 @@ Deploy **only** with `wrangler deploy -c wrangler.local.json` after checking `--
 config. The checked-in config contains a non-delivering placeholder. Sender remains
 `Systematic UI <feedback@brain.coleo.app>`. Changing the inbox needs no Workbench rebuild.
 
-Run `wrangler types --strict-vars=false` and `bun test ./__tests__/worker.test.ts` for local checks.
+Run `npx --yes wrangler@4.173.1 types --strict-vars=false`, `../../node_modules/.bin/tsc -p .`,
+and `bun test ./__tests__/worker.test.ts` from this directory for local checks.
 The tests mock delivery and Siteverify. Publishing the production Workbench is a separate Azure deployment.

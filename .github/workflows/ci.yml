@@ -77,6 +77,15 @@ jobs:
         run: bun run setup:web && bun run test
       - name: Run typecheck
         run: bun run typecheck
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check design feedback Worker
+        working-directory: deploy/design-feedback
+        run: |
+          npx --yes wrangler@4.173.1 types --strict-vars=false
+          ../../node_modules/.bin/tsc -p .
+          bun test ./__tests__/worker.test.ts
       - name: Lint web UI
         run: bun run --cwd clients/web lint
       - name: Build web UI
