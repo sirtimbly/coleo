@@ -3,6 +3,10 @@ title: Workspace CLI and TUI
 description: Connect to a running Coleo workspace, read the Inbox, manage arms, and automate tasks with coleo-client.
 ---
 
+<script setup>
+import ArchitectureMap from '../.vitepress/theme/components/ArchitectureMap.vue'
+</script>
+
 # Workspace CLI and TUI
 
 Use `coleo-client` to work with a running Coleo server. Commands act on the
@@ -10,8 +14,21 @@ Use `coleo-client` to work with a running Coleo server. Commands act on the
 The CLI prints a result and exits by default. The TUI opens a full-screen
 terminal workspace using the same connection.
 
-Need to start the server or an Arm Host? See the [Host operator CLI](./cli).
-Editing the Python client? See [Work on the CLI and TUI](../development/terminal-client).
+## How the workspace fits together
+
+Your client only needs a connection to the API. The **Brain** uses that same
+API to coordinate work. An **Arm Host** runs the coding agents, called **arms**,
+where they have access to the project files.
+
+<ArchitectureMap />
+
+When you run `coleo-client arms spawn`, the API sends your request to a
+compatible Arm Host through **NATS**, the message broker. The host starts the
+arm in its own working directory and reports progress back through NATS.
+You can follow that progress in the TUI through the same API connection.
+
+These roles can share one computer. See [where to run each service](./cli#where-to-run-each-service)
+to compare layouts.
 
 ## Install the client
 
@@ -20,6 +37,8 @@ terminal commands and JSON, or **tui** for those same commands plus the
 interactive workspace. Both provide `coleo-client` and its `coleo-inbox` alias.
 You don't need a local database, Bun, or a source checkout to use an installed
 terminal client.
+
+Editing the Python client? See [Work on the CLI and TUI](../development/terminal-client).
 
 ## Connect to a workspace
 

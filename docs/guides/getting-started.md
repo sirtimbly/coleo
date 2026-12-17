@@ -95,9 +95,13 @@ missing tasks. [How planning works](./how-planning-works) explains the review.
 Coleo calls each coding agent an **arm**. The local **Arm Host** that setup
 started can run both of them.
 
-1. Open **Arms → Spawn Arm**. Select your local host and name the arm `atlas`.
-2. Choose a provider and model available through OpenCode. Select **Spawn Arm**.
-3. Repeat with the name `nova`. You can use the same model for both.
+1. Open **Arms → Spawn Arm**.
+   Select your local “arm host”.
+   The arm host process can be spawned with `coleo-agent start`
+2. Choose a provider and model available through OpenCode.
+   Select **Spawn Arm**.
+3. Repeat with the name `nova`.
+   You can use the same model for both.
 
 Go back to **Tasks**. A task moves from `pending` to `claimed` when an arm
 takes it, then to `in_progress` as work begins. Look at the owner and open

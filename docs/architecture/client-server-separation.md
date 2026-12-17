@@ -14,9 +14,9 @@ server exposes the API and stores application data. The brain coordinates work.
 Arm Hosts run coding agents. Clients connect to the server to display data and
 submit actions.
 
-These components can run on one computer or across several computers. A client
-selects its server by URL. The operator CLI manages processes on the computer
-where that CLI command runs.
+Use the [host diagram](../guides/cli#where-to-run-each-service) to compare
+single-machine and distributed setups. A client selects its server by URL.
+The operator CLI manages processes on the computer where that CLI command runs.
 
 ## Components
 
@@ -59,8 +59,8 @@ For foreground development, see [Run from source](../development/run-from-source
 
 ### Server connection settings
 
-Set the server's listening address, API key, and NATS connection in the environment
-used to start the server and brain processes:
+Set the listening address, API key, and NATS connection in the API server's
+environment before starting it.
 
 ```sh
 export COLEO_API_HOST=0.0.0.0
@@ -74,8 +74,10 @@ coleo-server start
 Replace the example hostnames and credentials with your deployment's values.
 `COLEO_API_KEY` is the HTTP API credential. `COLEO_NATS_TOKEN` is a separate
 credential configured on the NATS service. Set the NATS token when that service
-uses token authentication. The API server, brain, and Arm Hosts connect to the
-same NATS service.
+uses token authentication. The API server and Arm Hosts connect to the same
+NATS service. The [Brain](./brain-api-boundary) uses the API for coordination.
+If you run it on another machine, set `COLEO_API_URL` and `COLEO_API_KEY` there
+and make the project workspace available to it.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
