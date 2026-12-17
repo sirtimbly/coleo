@@ -152,7 +152,55 @@ coleo imap password             # Show/reset IMAP password
 coleo-client status             # Selected server status
 coleo-client web                # Serve the separately installed web client
 coleo mcp serve                 # Run MCP server (for Arms)
+coleo mcp inbox                 # Connect a human's interactive agent to the Inbox
 ```
+
+## Work through your Inbox with an agent
+
+In OpenCode, run **`/coleo:inbox`** or ask: “Check my Coleo Inbox. What decision would
+get the most work moving again?” The agent investigates the highest-impact problem
+first, using task history and original messages without marking them read. It gives you
+one short decision brief at a time. For example:
+
+> **Choose an export format.** The export task is waiting, and two reports depend on it.
+> The acceptance checklist calls for spreadsheet import. CSV meets that need but loses
+> nested fields. I recommend JSON only if those fields must survive.
+> Should I resume the task with “Use CSV and document the flattened columns”?
+
+Accept or edit the proposed answer in chat. The agent checks what’s still blocked
+before moving on to the next decision.
+
+**One-time setup:** run these commands in the project where you use OpenCode, with the
+`coleo` CLI on your PATH:
+
+```sh
+opencode mcp add coleo -- coleo mcp inbox
+opencode mcp list
+```
+
+**Hosted Coleo:** use this setup instead, replacing the example URL with your API base
+URL (without `/api`). Make `COLEO_API_KEY` available in OpenCode's environment. The
+quoted placeholder keeps the key out of project configuration.
+
+```sh
+opencode mcp add coleo --env COLEO_API_URL=https://coleo.example.com \
+  --env 'COLEO_API_KEY={env:COLEO_API_KEY}' -- coleo mcp inbox
+opencode mcp list
+```
+
+The agent starts a local stdio bridge that calls the configured Coleo API over HTTP.
+It uses the project's saved Coleo target and matching operator credentials, falling
+back to `http://127.0.0.1:8080` in an unconfigured workspace. Explicit `COLEO_API_URL`
+and `COLEO_API_KEY` settings override project defaults.
+A hosted connection needs no local Brain, database, or mail directory. The API URL
+selects the instance; the working directory gives the agent project context.
+
+**Other MCP clients:** configure command `coleo`, arguments `["mcp", "inbox"]`, and
+the same environment variables. Select the `inbox` prompt or ask in plain language.
+If `coleo` is already your Arm server, name this connection `coleo-human` and use
+`/coleo-human:inbox` in OpenCode. The prompt instructs the agent to get your explicit
+authorization before replying, resuming a task, approving work, or requesting changes.
+Reviews and replies are queued for Brain processing.
 
 ## Harness Modes
 

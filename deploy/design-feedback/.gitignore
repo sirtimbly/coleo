@@ -1,0 +1,4 @@
+.wrangler/
+wrangler.local.json
+worker-configuration.d.ts
+.dev.vars*

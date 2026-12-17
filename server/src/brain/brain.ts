@@ -75,6 +75,7 @@ import {
 	humanizeStatus,
 	normalizeTaskPriority,
 	normalizeBugPriority,
+	isBugInvestigationTask,
 	mapApiTask,
 	isSessionMessage,
 } from "./brain-utils";
@@ -3367,9 +3368,22 @@ export class Brain {
 
 		const armLabel = this.getArmDisplayName(validatorArmId);
 		if (approved) {
-			await this.requestHumanTaskApproval(originalTask, notes, originalTask.artifacts || []);
+			const investigation = isBugInvestigationTask(originalTask);
+			const review = originalTask.metadata?.humanReview;
+			if (investigation && (originalTask.status !== "completing"
+				|| (review && typeof review === "object" && "status" in review && review.status === "pending"))) {
+				this.log(`Ignoring duplicate or stale validation for investigation ${originalTaskId}`);
+				return;
+			}
+			const requireReview = !investigation || await this.responsibilityEnabled("bug-investigation-review");
+			if (requireReview) {
+				await this.requestHumanTaskApproval(originalTask, notes, originalTask.artifacts || []);
+			} else {
+				await this.finalizeTaskCompletion(originalTaskId, notes, originalTask.artifacts || []);
+			}
 			this.logActivity("brain", "task_validation_approved", originalTaskId, {
 				validatorArmId,
+				humanReviewRequired: requireReview,
 			});
 			await this.appendTaskComment(
 				originalTaskId,
@@ -3378,7 +3392,7 @@ export class Brain {
 					.join("\n\n"),
 				{ armId: validatorArmId, screenshotPath },
 			);
-			this.log(`Task ${originalTask.subject} validated; human approval requested`);
+			this.log(`Task ${originalTask.subject} validated; ${requireReview ? "human approval requested" : "investigation completed"}`);
 		} else {
 			await this.patchTaskViaApi(originalTaskId, {
 				status: "pending",
