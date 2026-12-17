@@ -1,0 +1,48 @@
+{
+  "name": "coleo-design-feedback",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "ratelimits": [
+    {
+      "name": "VISITOR",
+      "namespace_id": "461501",
+      "simple": {
+        "limit": 6,
+        "period": 60
+      }
+    },
+    {
+      "name": "INBOX",
+      "namespace_id": "461502",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ],
+  "secrets": {
+    "required": [
+      "TURNSTILE_SECRET"
+    ]
+  },
+  "vars": {
+    "RECIPIENT": "sirtimbly@gmail.com"
+  },
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_destination_addresses": [
+        "sirtimbly@gmail.com"
+      ],
+      "allowed_sender_addresses": [
+        "feedback@brain.coleo.app"
+      ]
+    }
+  ]
+}

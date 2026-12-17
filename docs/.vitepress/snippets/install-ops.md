@@ -15,5 +15,4 @@ To verify the installation, run `command -v coleo-install coleo-ops`. You
 should see two paths. Add the `export` line to your shell profile if you need
 it in future terminals.
 
-If the [1.0 release assets](https://github.com/sirtimbly/coleo/releases)
-aren't available yet, use the [source setup](../development/run-from-source#run-the-setup-wizard-from-source).
+If the you want to examine all the code locally or hack on the project use the [source setup](../development/run-from-source#run-the-setup-wizard-from-source).

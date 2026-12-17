@@ -8,6 +8,10 @@ banner:
   position: center 50%
 ---
 
+<script setup>
+import ArchitectureMap from '../.vitepress/theme/components/ArchitectureMap.vue'
+</script>
+
 # Host operator CLI
 
 Use this guide when you manage the machines running Coleo. `coleo-server` and
@@ -17,6 +21,33 @@ For a remote host, open a shell there first.
 If you want to **spawn an arm, check a task, or read the Inbox**, use the
 [Workspace CLI and TUI](./workspace-client). If you're changing Coleo itself,
 see [Run from source](../development/run-from-source).
+
+## Where to run each service
+
+You can read tasks and messages with just a client and the API. Start the
+**Brain** for automated task coordination. To spawn an arm, you also need a
+compatible **Arm Host**.
+
+Each dashed box represents one machine. Clear both checkboxes to see
+[a single-machine installation](./setup#run-everything-on-this-machine).
+Select either role to move it off the server.
+
+<ArchitectureMap hosts />
+
+New local setups listen on loopback (`127.0.0.1`), which only works on the
+same machine. When you [connect a laptop](./setup#connect-to-an-existing-server)
+or [add an Arm Host](./setup#add-an-arm-host), use addresses the other machine
+can reach. The API key and NATS credentials are separate.
+
+The diagram shows common layouts. You can also split up the server's work.
+
+- **Arm Hosts** can run on the server and on additional workers at the same time.
+  Each needs access to its own working directory, tools and provider credentials.
+- **The Brain** runs as a separate process. You can start it on another machine
+  with access to the API and workspace.
+- **NATS** carries commands and status between the API and Arm Hosts. The API can
+  start a local broker, or you can point all of them at the
+  [same external broker](../architecture/client-server-separation#server-connection-settings).
 
 ## Choose the right command
 

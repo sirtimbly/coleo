@@ -8,7 +8,25 @@ banner:
   position: center 46%
 ---
 
-Coleo is an AI agent orchestrator that enables multiple general-purpose AI agents ("arms") to collaborate on software projects while a human maintains oversight and control.
+<script setup>
+import ArchitectureMap from '../.vitepress/theme/components/ArchitectureMap.vue'
+</script>
+
+Coleo coordinates coding agents, called **arms**, as they work together on
+a software project. You can follow their progress and guide their work from
+any connected client.
+
+## High-Level Architecture
+
+<ArchitectureMap />
+
+The clients and the Brain use the same API. The API stores workspace records
+in SQLite and messages in Maildir. It sends commands through the NATS message
+broker to Arm Hosts, which run arms in the project workspace and report
+activity back through NATS.
+
+These components can share one machine or
+[run on different hosts](../guides/cli#where-to-run-each-service).
 
 ## System Goals
 
@@ -55,68 +73,16 @@ Multiple arms often work in the same codebase at once. Rather than giving each a
 
 The design does not forbid more advanced flows (temporary branches, stashes, or branch-per-feature models). Those can be layered on later. The default is “many arms, one garden, one branch,” with coordination handled through tasks, claims, and proposals rather than Git topology.
 
-## High-Level Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────────────────────────┐
-│                                   CLIENT LAYER                                     │
-├─────────────────────────────────────────────────────────────────────────────────────┤
-│  Web Browser              CLI Terminal                 Email Gateway              │
-│  ┌────────────────────┐   ┌──────────────────────┐    ┌────────────────────────┐  │
-│  │  React Observatory │   │  coleo CLI           │    │  Postmark (example)    │  │
-│  │  - Timeline view   │   │  - spawn/list/kill   │    │  - Inbound webhook     │  │
-│  │  - Arm activity    │   │  - status            │    │  - Outbound delivery   │  │
-│  │  - Garden (3D)     │   │  - API proxy         │    │  - Fixed from/to pair  │  │
-│  └─────────┬──────────┘   └──────────┬───────────┘    └─────────────┬───────────┘  │
-│            │                         │                            │              │
-│            └───────────────┬─────────┴───────────────┬──────────────┘              │
-│                            ▼                         ▼                             │
-├─────────────────────────────────────────────────────────────────────────────────────┤
-│                               COLEO SERVER & EMAIL GATEWAY                         │
-│  ┌───────────────────────────────────────────────────────────────────────────────┐  │
-│  │  Hono API (REST + WebSocket)                                                │  │
-│  │  - /api/brain/*     - Brain state, control                                 │  │
-│  │  - /api/arms/*      - Arm status, tasks, activity                          │  │
-│  │  - /api/tasks/*     - Task timeline, next task                             │  │
-│  │  - /api/discoveries - Indexed discoveries                                  │  │
-│  │  - /api/mail/*      - Maildir metadata, threads                            │  │
-│  │  - /api/garden/*    - File ownership & touch history                       │  │
-│  │  - /api/proposals/* - Governance (future phases)                           │  │
-│  │  - /ws              - Real-time updates                                    │  │
-│  └───────────────────────────────────────────────────────────────────────────────┘  │
-├─────────────────────────────────────────────────────────────────────────────────────┤
-│                                   BRAIN + ARMS                                     │
-│  ┌───────────────────────────────────────────────────────────────────────────────┐  │
-│  │  Brain                                                                       │  │
-│  │  - Coordinates arms                                                          │  │
-│  │  - Reads .project/ plans, status, decisions                                  │  │
-│  │  - Progressive task assignment (single next task per arm)                   │  │
-│  │  - Builds context bundles (requirements, docs, decisions, discoveries)      │  │
-│  │  - Mirrors human ↔ arm email threads via gateway-backed Maildir             │  │
-│  └───────────────────────────────────────────────────────────────────────────────┘  │
-│        │                     │                        │                           │
-│        ▼                     ▼                        ▼                           │
-│  ┌─────────────┐     ┌──────────────┐        ┌────────────────┐                   │
-│  │ Architect   │     │ Development  │        │ QA             │   ...             │
-│  │ Task (arm)  │     │ Task (arm)   │        │ Task (arm)     │                   │
-│  └─────────────┘     └──────────────┘        └────────────────┘                   │
-│        ▲                     ▲                        ▲                           │
-│        └───────────── PM / Project Management Tasks ──┘                           │
-├─────────────────────────────────────────────────────────────────────────────────────┤
-│                                      THE GARDEN                                    │
-│  ┌───────────────────────────────────────────────────────────────────────────────┐  │
-│  │  Code, configs, docs, tests                                                 │  │
-│  │  MCP servers (git, docs, runtime, devtools, etc.)                           │  │
-│  │  SQLite as system of record (arms, tasks, activity, claims, config, mail)   │  │
-│  └───────────────────────────────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────────────────────────────┘
-```
-
 ## Client Interfaces
 
-- **CLI ↔ API**: The `coleo` CLI treats the API server as its single source of truth for spawning, listing, and managing arms. All mutating commands are proxied through authenticated REST calls.
-- **Web UI ↔ API**: The Observatory React app consumes the same REST and WebSocket endpoints for status dashboards, configuration, and real-time updates.
-- **Email Gateway ↔ API**: External email is handled through a gateway integration (Postmark recommended) with fixed sender/receiver addresses. Messages are persisted in Maildir, surfaced through `/api/mail/*`, and synchronized with brain/arm coordination context.
+- **CLI and TUI** use [the selected API](../guides/workspace-client) for commands
+  and queries. The TUI can also receive live updates over WebSocket.
+- **Web** uses a [separate web host](./client-server-separation#run-the-web-client)
+  to serve the Observatory and forward HTTP and WebSocket traffic to the API.
+- **macOS** connects [the native app](./client-server-separation#connect-the-macos-client)
+  to the same API.
+- **Email** can reach the workspace through a gateway. The API exposes messages
+  stored in Maildir through `/api/mail/*`.
 
 ## Next Steps
 
