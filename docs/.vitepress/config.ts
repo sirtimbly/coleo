@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
 	title: "Coleo",
 	description:
-		"Self-hosted control plane for coding agents with web and CLI observability.",
+		"Turn a Markdown plan into tasks for coding agents. Track who’s working on what and review the results.",
 	titleTemplate: ":title | Coleo",
 	sitemap: {
 		hostname: "https://coleo.dev",
@@ -44,20 +44,34 @@ export default defineConfig({
 		logo: "/coleo-logo.png",
 		sidebar: {
 			"/": [
-				{ text: "Philosophy", link: "/philosophy" },
 				{
-					text: "Guides",
+					text: "Start here",
 					items: [
-						{ text: "Getting Started", link: "/guides/getting-started" },
-						{ text: "Setup Wizard", link: "/guides/setup" },
-						{ text: "Component Installation", link: "/guides/installation" },
-						{ text: "How planning works", link: "/guides/how-planning-works" },
-						{ text: "Task Workflow", link: "/guides/task-workflow" },
-						{ text: "How the Inbox works", link: "/guides/inbox" },
-						{ text: "Planning Gate", link: "/guides/planning-gate" },
-						{ text: "CLI", link: "/guides/cli" },
+						{ text: "Getting started", link: "/guides/getting-started" },
+						{ text: "Setup wizard", link: "/guides/setup" },
+					],
+				},
+				{
+					text: "Manage a project",
+					items: [
+						{ text: "Write and revise a plan", link: "/guides/how-planning-works" },
+						{ text: "Track tasks", link: "/guides/task-workflow" },
+						{ text: "Review requests in the Inbox", link: "/guides/inbox" },
+						{ text: "Troubleshoot a blocked plan", link: "/guides/planning-gate" },
+					],
+				},
+				{
+					text: "Clients",
+					items: [
 						{ text: "Workspace CLI and TUI", link: "/guides/workspace-client" },
-						{ text: "macOS Client", link: "/guides/macos-client" },
+						{ text: "macOS app", link: "/guides/installation#macos-application" },
+					],
+				},
+				{
+					text: "Operating Coleo",
+					items: [
+						{ text: "Component installation", link: "/guides/installation" },
+						{ text: "Host operator CLI", link: "/guides/cli" },
 						{ text: "Docker", link: "/guides/docker" },
 						{ text: "Versions and Upgrades", link: "/guides/versioning" },
 						{ text: "IMAP Gateway", link: "/guides/imap-gateway" },
@@ -67,8 +81,9 @@ export default defineConfig({
 					text: "Architecture",
 					items: [
 						{ text: "Overview", link: "/architecture/overview" },
+						{ text: "Philosophy", link: "/philosophy" },
 						{ text: "Components", link: "/architecture/components" },
-						{ text: "Clients and Operator CLI", link: "/architecture/client-server-separation" },
+						{ text: "Server and client connections", link: "/architecture/client-server-separation" },
 						{ text: "Workbench Across Clients", link: "/architecture/workbench-clients" },
 						{
 							text: "Brain/API Boundary",
@@ -79,6 +94,15 @@ export default defineConfig({
 							link: "/architecture/harness-contract",
 						},
 						{ text: "Security", link: "/architecture/security" },
+					],
+				},
+				{
+					text: "Developing Coleo locally",
+					items: [
+						{ text: "Run from source", link: "/development/run-from-source" },
+						{ text: "Work on the CLI and TUI", link: "/development/terminal-client" },
+						{ text: "Work on the macOS client", link: "/guides/macos-client" },
+						{ text: "Test and build", link: "/development/test-and-build" },
 					],
 				},
 			],
@@ -104,7 +128,7 @@ export default defineConfig({
 			{
 				property: "og:description",
 				content:
-					"Self-hosted control plane for coding agents. Run on your hardware, plug in CLI harnesses, and coordinate long-running work with full local visibility.",
+					"Give coding agents a shared project plan. Track task ownership, resolve blockers, and review the results on your own machine.",
 			},
 		],
 		["meta", { property: "og:url", content: "https://coleo.dev/" }],
@@ -131,7 +155,7 @@ export default defineConfig({
 			{
 				name: "twitter:description",
 				content:
-					"Self-hosted control plane for coding agents with web and CLI observability.",
+					"Give coding agents a shared project plan. Track task ownership, resolve blockers, and review the results on your own machine.",
 			},
 		],
 		[

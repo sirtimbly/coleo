@@ -70,4 +70,5 @@ Notes:
 
 - [Architecture Overview](/architecture/overview)
 - [Harnesses](/architecture/harnesses)
-- [CLI Guide](/guides/cli)
+- [Spawn an arm](/guides/workspace-client#spawn-an-arm)
+- [Host operator CLI](/guides/cli)

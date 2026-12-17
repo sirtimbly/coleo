@@ -10,7 +10,13 @@ banner:
 
 # Planning Gate
 
-The Brain uses the planning gate to turn project intent into a safe, dependency-ordered task queue before any arm receives instructions. The gate prevents a new project from starting with a technical requirement that depends on missing architecture, tooling, or setup decisions.
+If your agents show `planning_blocked`, open **Config** and read **Last save
+review**. Resolve the missing decision in the plan, then choose **Save & check**.
+For example, if a task asks for an import tool without specifying a file format,
+add a sample input and the output you expect.
+
+The Brain checks whether the next unfinished work can start. Coleo calls this
+check the **planning gate**. Starting more agents won't clear a blocked plan.
 
 ## What the Brain reviews
 

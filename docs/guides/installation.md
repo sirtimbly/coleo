@@ -1,5 +1,9 @@
 # Install Coleo components
 
+For a first project, [try Coleo with two agents](./getting-started). The wizard
+installs the components you need. Use this reference to install individual tools
+or pin a specific release.
+
 Choose the tools for the machine you are installing on:
 
 | Component | Installed interface | Prerequisite provisioned privately |
@@ -12,10 +16,9 @@ Choose the tools for the machine you are installing on:
 | `web` | `coleo-client web` (private `coleo-web` host) | Pinned Bun plus the Python CLI and its managed runtime |
 | `macos` | Prebuilt Coleo Workbench application | macOS 14+, published signed/notarized asset |
 
-The component installer becomes available with the first release containing
-`coleo-release.json` and `coleo-installer-*` assets. Older releases cannot be
-installed through this interface. Use the version shown on the GitHub release;
-the examples below use `VERSION` as a placeholder.
+Choose a [GitHub release](https://github.com/sirtimbly/coleo/releases) with
+`coleo-release.json` and `coleo-installer-*` assets. The examples below use
+`VERSION` as a placeholder for the release number, such as `1.0.0`.
 
 ## One-step installation
 
@@ -61,18 +64,18 @@ OpenCode server for each Arm. Before spawning, it verifies the selected model
 with a short generation request. Startup errors and provider errors are reported
 separately; an expired provider API key must be replaced before retrying.
 
-For guided setup in releases that include it, install `ops` and run
+For guided setup, install `ops` and run
 `coleo-ops init`. See [Set up Coleo](./setup) for the three setup paths and central
 health checks. The commands below remain available for manual component setup.
 
 ```sh
 # API service and optional brain, on the server host
-coleo-server configure
+coleo-server configure --interactive
 coleo-server start
 coleo-server brain start
 
 # Arm Host, with its own NATS connection configuration
-coleo-agent configure
+coleo-agent configure --interactive
 coleo-agent start
 
 # Remote API client
@@ -82,6 +85,10 @@ coleo-client tasks
 # If the tui component is installed
 coleo-client tui
 ```
+
+For day-to-day commands, see [Workspace CLI and TUI](./workspace-client).
+For service management, see [Host operator CLI](./cli).
+To build Coleo yourself, see [Run from source](../development/run-from-source).
 
 Use `--api-url https://coleo.example.com` during client installation to customize
 the printed connection command. It does not save credentials or contact that API.
@@ -147,6 +154,9 @@ bundle uses the target platform's private Bun runtime.
 coleo-install install macos --version VERSION
 open "$HOME/.local/lib/coleo/current/macos"
 ```
+
+[Connect the app to your server](../architecture/client-server-separation#connect-the-macos-client)
+or [build the macOS client from source](./macos-client).
 
 The app stays inside the user prefix; it is not copied over an existing application.
 The installer verifies code signing and Gatekeeper assessment. If the selected

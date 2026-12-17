@@ -4,8 +4,8 @@ sidebar: false
 aside: false
 outline: false
 lastUpdated: false
-title: Coleo — Distributed Agent Control Plane
-description: Install Coleo, launch a local control plane, and coordinate coding agents from one observable workspace.
+title: Coleo — One project plan for your coding agents
+description: Run two coding agents on your machine, give them a shared Markdown plan, and follow their work from task claims to review.
 ---
 
 <script setup>

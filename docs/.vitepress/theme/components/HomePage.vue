@@ -16,9 +16,9 @@ interface ShowcaseView {
 const showcaseViews: readonly ShowcaseView[] = [
   {
     label: "Plan",
-    eyebrow: "Living direction",
-    title: "Shape the canonical plan",
-    description: "Edit the durable project documents that inform Brain and Arm work, then prepare tasks from the latest direction.",
+    eyebrow: "Project plan",
+    title: "Start with a Markdown file",
+    description: "Write the goal and acceptance criteria yourself or ask Coleo to draft a plan. Review the proposed tasks before adding missing work.",
     src: "/screenshots/plan%20editor.png",
     alt: "Coleo Plan and Documents workspace showing the project file tree and canonical plan editor.",
     width: 2504,
@@ -26,9 +26,9 @@ const showcaseViews: readonly ShowcaseView[] = [
   },
   {
     label: "Tasks",
-    eyebrow: "Observable execution",
-    title: "See the plan become work",
-    description: "Inspect burndown, activity, priority, phase, and task state while execution progresses.",
+    eyebrow: "Task queue",
+    title: "See who owns each task",
+    description: "Check what’s in progress, what’s blocked, and what’s ready for review. Open a task to read the discussion.",
     src: "/screenshots/tasks%20screen.png",
     alt: "Coleo Tasks workspace showing a burndown chart, status controls, and the generated task grid.",
     width: 2522,
@@ -36,9 +36,9 @@ const showcaseViews: readonly ShowcaseView[] = [
   },
   {
     label: "Garden",
-    eyebrow: "Shared environment",
-    title: "Watch the organism take shape",
-    description: "Move through the shared Garden, inspect the Brain and arms, and choose where new agents run.",
+    eyebrow: "Agent activity",
+    title: "Start another agent",
+    description: "Choose the machine and model for each agent. Inspect running agents together in the Garden.",
     src: "/screenshots/arm%20garden.png",
     alt: "Coleo Garden beside the Spawn New Arm panel, showing the Brain and agent forms in the shared environment.",
     width: 2492,
@@ -46,7 +46,7 @@ const showcaseViews: readonly ShowcaseView[] = [
   },
   {
     label: "CLI",
-    eyebrow: "Composable control",
+    eyebrow: "Automation",
     title: "Operate from any shell",
     description: "Inspect health, manage arms, query tasks, and follow live activity with commands made for local work and automation.",
     src: "/screenshots/coleo-cli.jpg",
@@ -57,9 +57,9 @@ const showcaseViews: readonly ShowcaseView[] = [
   },
   {
     label: "TUI",
-    eyebrow: "Terminal observatory",
-    title: "Stay close to every heartbeat",
-    description: "Navigate arms, messages, discoveries, status reports, and live activity in a full-screen terminal workspace.",
+    eyebrow: "Terminal workspace",
+    title: "Check progress without leaving the terminal",
+    description: "Switch between your Inbox, tasks, and dashboard in a full-screen terminal workspace.",
     src: "/screenshots/arm%20tui.png",
     alt: "Coleo terminal interface showing four arms, one selected arm's details, and its live activity stream.",
     width: 2442,
@@ -107,18 +107,18 @@ function moveShowcase(direction: number): void {
     <main id="main-content">
       <section class="landing-hero landing-hero-organic" aria-labelledby="landing-title">
         <div class="landing-hero-copy">
-          <p class="landing-kicker">Self-hosted multi-agent control plane</p>
-          <h1 id="landing-title">Stop baby-sitting your agents.</h1>
-          <p class="landing-thesis">Install Coleo to use organic intelligence with observability.</p>
+          <p class="landing-kicker">Self-hosted coding agents</p>
+          <h1 id="landing-title">One plan. Multiple agents.</h1>
+          <p class="landing-thesis">Give your coding agents a shared task queue.</p>
           <p class="landing-lede">
-            Coding agents are the arms of this organism, each posessing it's own intelligence, but limited in it's focus. The brain monitors the situation, assigns work, preserves what they learn, and answers their questions. Coleo creates the distributed infrastructure to make it work, and a human interface to manage the overall project.
+            Write a Markdown plan in your repository. Coleo turns it into tasks that agents can claim in parallel. See who’s working on what, answer questions in one Inbox, and review the changes in Git.
           </p>
           <div class="landing-actions">
             <a class="landing-action landing-action-primary" href="/guides/getting-started">
-              Self-hosted Setup <span aria-hidden="true">→</span>
+              Try it with two agents <span aria-hidden="true">→</span>
             </a>
-            <a class="landing-action landing-action-secondary" href="/architecture/overview">
-              How Coleo works
+            <a class="landing-action landing-action-secondary" href="#observatory">
+              See the workspace
             </a>
           </div>
         </div>
@@ -159,8 +159,8 @@ function moveShowcase(direction: number): void {
 
       <section id="workflow" class="quick-start workflow-section" aria-labelledby="workflow-title">
         <div class="workflow-intro">
-          <h2 id="workflow-title">Manage numerous agents with the Coleo infrastructure.</h2>
-          <p>Your plain-text plan will be regularly synced with a database of tasks for agents on multiple hosts to access. Human operators get detailed oversight of the generated plans and can quickly add and modify work in multiple ways. Coleo keeps reevaluating the project as work progresses, so sagents receive the best directions for the current moment and state of the project. Conflicts are resolved by the brain.</p>
+          <h2 id="workflow-title">How do two agents share a project?</h2>
+          <p>Suppose you’re building a tool that totals expenses. One agent can write the program while another prepares sample data and expected results. Both work from the same plan, so you can check their work against one example.</p>
           <a class="text-link" href="/guides/task-workflow">See the complete task workflow <span aria-hidden="true">→</span></a>
         </div>
         <svg class="workflow-current" viewBox="0 0 1000 180" preserveAspectRatio="none" aria-hidden="true">
@@ -169,19 +169,19 @@ function moveShowcase(direction: number): void {
         <ol class="workflow-steps">
           <li>
             <span class="workflow-marker">1</span>
-            <div><h3>Set the direction</h3><p>Describe the goal, constraints, and checkpoints in your project plan.</p></div>
+            <div><h3>Write the plan</h3><p>Describe the command, the input format, and the output you expect.</p></div>
           </li>
           <li>
             <span class="workflow-marker">2</span>
-            <div><h3>The Brain coordinates</h3><p>Coleo evaluates the plan, completed tasks, discoveries, and agent status to decide what happens next.</p></div>
+            <div><h3>Check the queue</h3><p>Coleo’s coordinator, the Brain, checks the plan for missing decisions and prepares tasks.</p></div>
           </li>
           <li>
             <span class="workflow-marker">3</span>
-            <div><h3>Arms work in parallel</h3><p>Multiple agents claim tasks, execute independently, and return findings to shared context.</p></div>
+            <div><h3>Start two agents</h3><p>Each coding agent, called an arm, can claim an available task. The queue shows its owner and progress.</p></div>
           </li>
           <li>
             <span class="workflow-marker">4</span>
-            <div><h3>Choose your involvement</h3><p>Observe everything, require approval at checkpoints, intervene directly, or let the system continue.</p></div>
+            <div><h3>Review the result</h3><p>Answer blockers in the Inbox. Run the tool against the sample and compare the totals.</p></div>
           </li>
         </ol>
       </section>
@@ -189,8 +189,8 @@ function moveShowcase(direction: number): void {
       <section id="observatory" class="product-observatory" aria-labelledby="observatory-title">
         <div class="observatory-intro">
           <p class="section-label">The Observatory</p>
-          <h2 id="observatory-title">A complete web app. A CLI and TUI when you want them.</h2>
-          <p>Use the full Observatory to plan and inspect execution, automate the same control plane from the CLI, or stay immersed in the live terminal interface.</p>
+          <h2 id="observatory-title">See the plan, the queue, and the agents.</h2>
+          <p>Explore the browser workspace below. You can also check the same project from your terminal or use the CLI in scripts.</p>
         </div>
 
         <div
@@ -259,9 +259,9 @@ function moveShowcase(direction: number): void {
         <div class="docs-routes-head">
           <div>
             <p class="section-label">Documentation</p>
-            <h2 id="docs-routes-title">An architecture that enables complex management and multi-user collaboration.</h2>
+            <h2 id="docs-routes-title">Try Coleo on one machine.</h2>
           </div>
-          <p>Our distributed architecture enables remote agent sandboxes, a robust web UI and functional CLI and TUI. Set up your local orchestrator and manage it how you like.</p>
+          <p>Start with a small project you can verify yourself. Once you’ve seen the workflow, bring your own plan or connect another machine.</p>
         </div>
 
         <nav class="docs-depth-map" aria-label="Documentation paths">
@@ -269,22 +269,22 @@ function moveShowcase(direction: number): void {
             <path d="M42 16 C58 112 28 179 91 265 S159 394 233 524" />
           </svg>
           <a class="depth-route depth-route-one" href="/guides/getting-started">
-            <span class="depth-route-level">Surface · Begin</span>
-            <span class="depth-route-copy"><strong>Getting started</strong><small>Install Coleo and launch a local control plane.</small></span>
+            <span class="depth-route-level">Begin</span>
+            <span class="depth-route-copy"><strong>Try it with two agents</strong><small>Build and check an expense tracker in a new repository.</small></span>
             <span class="depth-route-arrow" aria-hidden="true">↗</span>
           </a>
-          <a class="depth-route depth-route-two" href="/guides/task-workflow">
-            <span class="depth-route-level">Current · Operate</span>
-            <span class="depth-route-copy"><strong>Task workflow</strong><small>Create work, route it through the Brain, and inspect outcomes.</small></span>
+          <a class="depth-route depth-route-two" href="/guides/how-planning-works">
+            <span class="depth-route-level">Plan</span>
+            <span class="depth-route-copy"><strong>Write your own plan</strong><small>Turn a goal into tasks and revise the queue as your project changes.</small></span>
             <span class="depth-route-arrow" aria-hidden="true">↗</span>
           </a>
-          <a class="depth-route depth-route-three" href="/philosophy">
-            <span class="depth-route-level">Garden · Principles</span>
-            <span class="depth-route-copy"><strong>Philosophy</strong><small>Understand coordinated independence and the Octopus Model.</small></span>
+          <a class="depth-route depth-route-three" href="/guides/inbox">
+            <span class="depth-route-level">Review</span>
+            <span class="depth-route-copy"><strong>Respond to an agent</strong><small>Resolve a blocker or review a request for approval.</small></span>
             <span class="depth-route-arrow" aria-hidden="true">↗</span>
           </a>
           <a class="depth-route depth-route-four" href="/architecture/overview">
-            <span class="depth-route-level">Deep structure · System</span>
+            <span class="depth-route-level">System</span>
             <span class="depth-route-copy"><strong>Architecture</strong><small>Trace the API, event stream, state, harnesses, and Observatory.</small></span>
             <span class="depth-route-arrow" aria-hidden="true">↗</span>
           </a>
@@ -293,7 +293,7 @@ function moveShowcase(direction: number): void {
     </main>
 
     <footer class="landing-footer landing-footer-organic">
-      <p>Distributed agent orchestration for software development.</p>
+      <p>One project plan for your coding agents.</p>
       <div>
         <a href="https://coleo.app">Hosted</a>
         <a href="/licensing">License</a>
