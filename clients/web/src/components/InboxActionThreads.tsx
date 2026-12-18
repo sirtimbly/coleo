@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { AlertTriangle, Sparkles, X } from 'lucide-react';
 import { api, useMessage } from '@/lib';
 import { ApiRequestError } from '@/lib/workspace-startup';
 import { useWorkbenchProfile } from '@/workbench/profile-context';
 import { inboxDecisionQueue } from '../../../../server/src/workbench/inbox-decision-queue';
 import { InboxBlockerResponse, SharedBlockerResponse, inboxButton } from './InboxBlockerResponse';
+import { InboxDecisionList } from './InboxDecisionList';
+import './inbox-decisions.css';
 import type { InboxActionSource, InboxActionThread } from '../../../../server/src/workbench/inbox-action-threads';
 
 interface Original extends InboxActionSource {
@@ -57,7 +60,7 @@ function EvidenceList({ sources = [], taskId }: { sources?: InboxActionSource[];
     retry: false,
   });
   const originals = evidence.data ?? sources;
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="decision-evidence" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer text-sm">Original messages{(!taskId || evidence.data) && ` (${originals.length})`}</summary>
     {open && taskId && evidence.isPending && <p role="status" className="py-2 text-sm">Loading task messages…</p>}
     {open && evidence.error && <p role="alert" className="py-2 text-sm">{evidence.error.message}</p>}
@@ -86,7 +89,6 @@ function ReplyToSource({ id }: { id: string }) {
 export function InboxActionThreads(): React.JSX.Element {
   const { profileId } = useWorkbenchProfile();
   const [history, setHistory] = useState(false);
-  const [selected, setSelected] = useState<string | null>();
   const [receipt, setReceipt] = useState('');
   const [editingThreads, setEditingThreads] = useState<InboxActionThread[]>();
   const gates = useQuery({ queryKey: ['inbox-blockers', profileId], queryFn: () => api.getInboxBlockers(), retry: false, refetchInterval: 5000 });
@@ -108,39 +110,42 @@ export function InboxActionThreads(): React.JSX.Element {
   const edit = (open: boolean) => setEditingThreads(open ? active : undefined);
   const saved = (message: string) => { setReceipt(message); setEditingThreads(undefined); };
   const past = history ? view?.threads.filter(thread => !active.includes(thread)) ?? [] : [];
-  const selectedId = selected === null ? null : queue.some(row => row.id === selected) ? selected : queue[0]?.id;
-  return <section aria-label="Current action threads" className="h-full overflow-auto bg-background px-4 py-5 sm:px-7">
-    <div className="mx-auto max-w-3xl space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div><h1 className="text-xl font-semibold">Decision inbox</h1>
-          <p className="text-sm text-muted-foreground">{gates.isPending && !queue.length ? "Checking for blockers…" : `${queue.length} ${queue.length === 1 ? "item" : "items"} waiting on you`}</p></div>
+  const mailError = analysis.error?.message ?? query.error?.message ?? view?.error;
+  const checking = query.isPending || view?.status === 'updating' || view?.status === 'pending';
+  const empty = gates.isPending ? 'Checking for blockers…' : gates.error ? 'Current blockers unavailable.'
+    : checking ? 'Checking for decisions in mail…' : mailError ? 'No current task blockers.'
+    : 'No project decisions waiting on you.';
+  return <section aria-label="Current action threads" className="decision-inbox">
+    <header className="decision-header">
+      <div className="decision-heading">
+        <h1>Decision inbox</h1>
+        <span>{gates.isPending && !queue.length ? 'Checking for blockers…'
+          : `${queue.length} ${queue.length === 1 ? 'item' : 'items'} waiting on you`}</span>
+      </div>
+      <div className="decision-analysis">
+        {mailError ? <details role="alert">
+          <summary><AlertTriangle size={15} aria-hidden/>Mail analysis failed</summary>
+          <div>{mailError} {view?.preparedAt
+            ? 'Showing the last prepared snapshot. It may be out of date.'
+            : 'You can still review tasks or open Raw messages.'}</div>
+        </details> : checking ? <span role="status">{view?.detail ?? 'Checking for decisions in mail…'}</span>
+          : view?.preparedAt && <span>Mail analyzed {new Date(view.preparedAt).toLocaleDateString()}</span>}
         <button className={inboxButton} disabled={!view || analysis.isPending || view.status === 'updating'}
-          onClick={() => analysis.mutate()}>Analyze mail with AI</button>
-      </header>
-      {receipt && <p role="status" className="rounded-md border border-border p-3 text-sm">{receipt}</p>}
-      {analysis.error && <p role="alert" className="text-sm text-danger">{analysis.error.message}</p>}
-      {gates.error && <p role="alert" className="text-sm text-danger">Could not check current blockers. {gates.error.message}</p>}
-      {(query.error || view?.error) && <p role="alert" className="text-sm text-danger">
-        {query.error?.message ?? view?.error} {view?.preparedAt ? 'Showing the last prepared snapshot; it may be out of date.' : 'Raw messages are available above.'}
-      </p>}
-      {(query.isPending || view?.status === 'updating' || view?.status === 'pending') &&
-        <p role="status" className="text-xs text-muted-foreground">{view?.detail ?? 'Checking for decisions in mail…'}</p>}
-      {!queue.length && view?.status === 'ready' && gates.isSuccess && <p className="py-5 text-sm">No project decisions waiting on you.</p>}
-      <div className="divide-y divide-border rounded-md border border-border bg-surface empty:hidden">
-        {queue.map(row => {
-          const expanded = selectedId === row.id;
+          onClick={() => analysis.mutate()}><Sparkles size={15} aria-hidden/>Analyze mail with AI</button>
+      </div>
+    </header>
+    {receipt && <div role="status" className="decision-notice">
+      {receipt}<button aria-label="Dismiss confirmation" onClick={() => setReceipt('')}><X size={16}/></button>
+    </div>}
+    {gates.error && <p role="alert" className="decision-notice text-danger">
+      Could not check current blockers. {gates.error.message}
+    </p>}
+    <InboxDecisionList queue={queue} sources={sources} empty={empty} onSelect={() => edit(false)}
+      renderDetail={row => {
           const first = row.blockers[0];
-          const label = first?.kind === 'planning' ? 'Planning blocked' : first?.kind === 'approval' ? 'Approval requested' :
-            first ? 'Blocked work' : row.thread?.review ? 'Check conflicting evidence' : 'Decision requested';
           const ordered = row.thread?.sourceIds.map(id => sources.get(id)).filter((s): s is InboxActionSource => Boolean(s))
             .sort((a,b) => Number(b.id === row.thread?.replySourceId) - Number(a.id === row.thread?.replySourceId) || b.timestamp.localeCompare(a.timestamp)) ?? [];
-          return <article key={row.id} className="px-4 py-3" onFocusCapture={() => { if (expanded && selected !== row.id) setSelected(row.id); }}>
-            <h2><button type="button" className="block w-full text-left focus-visible:outline-accent"
-              aria-expanded={expanded} onClick={() => { edit(false); setSelected(expanded ? null : row.id); }}>
-              <span className="block text-xs font-medium text-muted-foreground">{label}{first && ['high','critical'].includes(first.priority) && ` · ${first.priority} priority`}{row.blockers.length > 1 && ` · ${row.blockers.length} tasks`}{first && first.dependents > 0 && ` · ${first.dependents} dependent tasks`}</span>
-              <span className="mt-1 block break-words font-semibold">{row.title}</span>
-            </button></h2>
-            {expanded && <div className="mt-3 space-y-3">
+          return <div className="space-y-4">
               {row.thread?.action && <p className="text-sm font-medium">{row.thread.action}</p>}
               {row.blockers.length > 1 && <SharedBlockerResponse blockers={row.blockers} onEditing={edit} onSaved={saved}/>}
               {row.blockers.map(gate => row.blockers.length > 1
@@ -152,10 +157,9 @@ export function InboxActionThreads(): React.JSX.Element {
                 <p className="mt-2 whitespace-pre-wrap break-words text-sm text-muted-foreground">{row.thread.context}</p></details>}
               {ordered.length > 0 && <EvidenceList sources={ordered}/>}
               {!ordered.length && row.blockers.length === 1 && first?.kind !== 'planning' && <EvidenceList taskId={first?.mailThreadId || first?.id}/>}
-            </div>}
-          </article>;
-        })}
-      </div>
+          </div>;
+      }}>
+      <div className="decision-extras">
       {view && view.needsReview.length > 0 && <details><summary className="cursor-pointer text-sm font-medium">Requests needing clarification ({view.needsReview.length})</summary>
         {view.needsReview.map(item => { const source = sources.get(item.sourceId); return source && <div key={source.id} className="border-b border-border py-2">
           <OriginalMessage source={source}/><p className="mb-2 text-xs text-muted-foreground">{item.reason}</p><ReplyToSource id={source.id}/></div>; })}</details>}
@@ -166,9 +170,10 @@ export function InboxActionThreads(): React.JSX.Element {
           {thread.action && <p className="mb-2">{thread.action}</p>}
           <EvidenceList sources={thread.sourceIds.map(id => sources.get(id)).filter((s): s is InboxActionSource => Boolean(s))}/>
         </details>)}</details>}
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={history} onChange={e => setHistory(e.target.checked)}/>Include thread history</label>
+      <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={history} onChange={e => setHistory(e.target.checked)}/>Include thread history</label>
       {past.map(thread => <details key={thread.id} className="border-t border-border py-2 text-sm"><summary className="cursor-pointer">{thread.title} · <span>{thread.status === 'resolved' ? 'Resolved' : thread.status === 'open' ? 'Archived' : 'Informational'}</span></summary>
         <p className="py-2">{thread.context}</p>{thread.sourceIds.map(id => { const s = sources.get(id); return s && <OriginalMessage key={id} source={s}/>; })}</details>)}
-    </div>
+      </div>
+    </InboxDecisionList>
   </section>;
 }

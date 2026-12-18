@@ -5,8 +5,12 @@
  */
 
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { SCREENSHOT_INSTRUCTIONS } from "../../shared/review-screenshot";
+import { uploadReviewScreenshot } from "./review-screenshot";
 import {
+	API_BASE_URL,
+	API_KEY,
+	PROJECT_ROOT,
 	ARM_ID,
 	sendToBrain,
 	logActivity,
@@ -15,6 +19,10 @@ import {
 	rememberRecentlyCompletedTask,
 	clearRecentCompletedTaskExclusion,
 } from "./utils";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+
+const screenshotPath = z.string().optional().describe(SCREENSHOT_INSTRUCTIONS);
+const uploadTarget = { projectRoot: PROJECT_ROOT, apiUrl: API_BASE_URL, apiKey: API_KEY };
 
 /**
  * Register task-related tools on the MCP server
@@ -81,13 +89,14 @@ export function registerTaskTools(server: McpServer): void {
 			inputSchema: {
 				task_id: z.string().describe("The ID of the task"),
 				summary: z.string().describe("Tell the operator what changed, where they can see the result, and how it was verified, using the evidence available."),
+				screenshot_path: screenshotPath,
 				artifacts: z
 					.array(z.string())
 					.optional()
 					.describe("Related artifacts (commit hashes, file paths, etc.)"),
 			},
 		},
-		async ({ task_id, summary, artifacts }) => {
+		async ({ task_id, summary, artifacts, screenshot_path }) => {
 			const resolution = resolveTaskReferenceForTool(task_id);
 			if ("error" in resolution) {
 				return {
@@ -111,6 +120,7 @@ export function registerTaskTools(server: McpServer): void {
 					taskId: resolvedTaskId,
 					summary,
 					artifacts: artifacts || [],
+					screenshotPath: screenshot_path ? await uploadReviewScreenshot(screenshot_path, uploadTarget) : undefined,
 				},
 			});
 			// Guard against queue-processing races: the immediate next briefing should
@@ -404,11 +414,13 @@ export function registerTaskTools(server: McpServer): void {
 					.describe("Whether the task completion is approved (true) or rejected (false)"),
 				notes: z
 					.string()
-					.describe("Validation notes explaining your decision"),
-				screenshot_path: z
-					.string()
-					.optional()
-					.describe("(optional) Path to screenshot showing the work"),
+					.describe(
+						"Start with what you observed in plain language for the human reviewer. " +
+						"For bug investigations, say whether you reproduced the original bug, what you did, " +
+						"and what happened instead of the expected behavior. Distinguish testing a fix from " +
+						"reproducing the original. State any uncertainty up front. Put technical references last.",
+					),
+				screenshot_path: screenshotPath,
 			},
 		},
 		async ({ task_id, approved, notes, screenshot_path }) => {
@@ -435,7 +447,7 @@ export function registerTaskTools(server: McpServer): void {
 					taskId: resolvedTaskId,
 					approved,
 					notes,
-					screenshotPath: screenshot_path,
+					screenshotPath: screenshot_path ? await uploadReviewScreenshot(screenshot_path, uploadTarget) : undefined,
 				},
 			});
 

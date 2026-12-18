@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { ArrowUpRight, Check } from 'lucide-react';
 import { api } from '@/lib';
 import { useWorkspaceOpenRoute } from '@/workspace/route-context';
 import { blockerExcerpt } from '../../../../server/src/workbench/inbox-decision-queue';
+import { InboxApproval } from './InboxApproval';
+import { isInvestigationReview } from './inbox-review-copy';
 import type { InboxBlocker } from '../../../../server/src/workbench/inbox-action-threads';
 
 export const inboxButton = 'min-h-9 rounded-md border border-border px-3 py-1 text-sm font-medium hover:bg-surface-secondary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent';
-const primary = 'min-h-9 rounded-md bg-accent px-3 py-1 text-sm font-semibold text-accent-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent';
+const primary = 'decision-primary inline-flex items-center gap-2 min-h-9 rounded-md bg-accent px-3 py-1 text-sm font-semibold text-accent-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent';
 
 export function InboxBlockerResponse({ blocker, onSaved, onEditing }: { blocker: InboxBlocker; onEditing: (open: boolean) => void; onSaved: (detail: string) => void }) {
   const openRoute = useWorkspaceOpenRoute();
@@ -42,24 +45,34 @@ export function InboxBlockerResponse({ blocker, onSaved, onEditing }: { blocker:
       void client.invalidateQueries({ queryKey: ['inbox-blockers'] });
     } finally { setBusy(false); }
   }
+  const investigation = isInvestigationReview(blocker);
   const planning = blocker.kind === 'planning';
   return <div className="space-y-3">
-    <p className="whitespace-pre-wrap break-words text-sm">{blockerExcerpt(blocker.reason)}</p>
+    {blocker.kind === 'approval' ? <InboxApproval blocker={blocker}/> : <div className="decision-reason">
+      <h4>{planning ? 'Planning gate' : 'Blocker'}</h4>
+      <p className="readable-copy whitespace-pre-wrap break-words">
+        {blockerExcerpt(blocker.reason)}
+      </p>
+      {blocker.reason.length > 420 && <details className="mt-2 text-sm">
+        <summary className="cursor-pointer">Read full blocker</summary>
+        <p className="mt-2 whitespace-pre-wrap break-words">{blocker.reason}</p>
+      </details>}
+    </div>}
     <div className="flex flex-wrap items-center gap-2">
       {!mode && !planning && !queued && (blocker.kind === 'approval' ? <>
-        <button className={primary} onClick={() => start('approve')}>Approve work</button>
+        <button className={primary} onClick={() => start('approve')}><Check size={16} aria-hidden/>{investigation ? 'Approve findings' : 'Approve work'}</button>
         <button className={inboxButton} onClick={() => start('reject')}>Request changes</button>
       </> : <button className={primary} onClick={() => start('resume')}>Resolve blocker</button>)}
-      <button className={inboxButton} onClick={() => openRoute(planning
+      <button className="inline-flex min-h-9 items-center gap-1 px-2 text-sm hover:underline" onClick={() => openRoute(planning
         ? { pathname: '/messaging', search: '?item=brain%3Aplanning-gate' }
         : { pathname: '/tasks', search: `?task=${encodeURIComponent(blocker.id)}&view=details` })}>
-        {planning ? 'Open planning gate' : 'Open task'}
+        {planning ? 'Open planning gate' : 'Open task'}<ArrowUpRight size={15} aria-hidden/>
       </button>
       {queued && <span className="text-sm text-muted-foreground">Response sent</span>}
     </div>
     {mode && <form className="space-y-2" onSubmit={e => { e.preventDefault(); void submit(); }}>
       <label className="block text-sm font-medium">
-        {mode === 'resume' ? 'What decision allows this task to resume?' : mode === 'reject' ? 'Which changes are required?' : 'Approval note (optional)'}
+        {mode === 'resume' ? 'What decision allows this task to resume?' : mode === 'reject' ? (investigation ? 'What evidence or follow-up do you need?' : 'Which changes are required?') : 'Approval note (optional)'}
         <textarea className="mt-2 block w-full rounded-md border border-border bg-surface p-2" rows={3} maxLength={8000}
           autoFocus value={decision} onChange={event => setDecision(event.target.value)} required={mode !== 'approve'} />
       </label>
@@ -71,10 +84,6 @@ export function InboxBlockerResponse({ blocker, onSaved, onEditing }: { blocker:
       </div>
       {version !== blocker.version && <p role="status" className="text-sm">The task changed. Cancel and review its current request.</p>}
     </form>}
-    {blocker.reason.length > 420 && <details className="text-sm">
-      <summary className="cursor-pointer">Read full blocker</summary>
-      <p className="mt-2 whitespace-pre-wrap break-words">{blocker.reason}</p>
-    </details>}
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
   </div>;
 }

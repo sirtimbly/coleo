@@ -10,6 +10,23 @@ the question here is “What needs my decision?” The number **waiting on you**
 counts decision rows, not unread messages. Several reminders, or several tasks
 waiting on the same answer, can appear in one row.
 
+## Find a decision
+
+Use **Blockers** to see blocked work and planning gates, or **Approvals** to
+review completed work. **Mail** appears when an open mail request has no linked
+blocker. **Search decisions** matches subjects, task IDs, reasons, and analyzed
+mail context. Filter counts update as you type. Use **Raw messages** to search
+the original conversations.
+
+The colored label identifies the work, such as a bug, task, or discovery.
+The icon beside it shows the action needed. A Brain request can also name
+the arm that validated the work or reviewed the blocker. If Coleo cannot
+match a review to the current request, it leaves the reviewer off the card.
+
+In a wide pane, select a row to read it beside the queue. The previous and next
+buttons follow the filtered list. In a narrow pane, open the row to read and
+respond inline.
+
 ## Unblock a task
 
 Suppose an Arm is ready to publish a package but needs you to choose a registry.
@@ -36,6 +53,15 @@ selected tasks**. Each task can also be handled on its own.
 
 ### Bug investigations
 
+In **Review findings**, compare the reported behavior with what the arm
+observed. Open the screenshot if one is available. **Full review and task
+details** shows the original notes, including technical references.
+
+If the evidence supports the findings, choose **Approve findings** and then
+**Send approval** to complete the investigation. If the arm only tested a fix
+and you need proof of the original failure, choose **Request changes** and
+ask for reproduction steps or a screenshot.
+
 By default, a peer-validated bug investigation finishes without asking you to approve
 the findings. Arms can proceed with the fix. The bug stays open until it is resolved,
 and the fix follows its own review process.
@@ -43,6 +69,19 @@ and the fix follows its own review process.
 To review findings yourself, open **Brain → Bug investigations** and turn on
 **Require human approval for validated bug investigations**. The setting applies at
 the next peer validation. Existing approval requests still need a response.
+
+### Attaching screenshots from an arm
+
+When visual evidence helps, the worker and reviewer can each attach a PNG.
+Create `.coleo/run/screenshots/` under the arm's project root. Save a cropped
+image there with a unique filename, such as `export-failure-01.png`. Remove
+secrets and personal data first. Keep each image under 10 MiB and out of Git.
+
+Pass `screenshot_path` as `.coleo/run/screenshots/export-failure-01.png` to
+`complete_task` for the worker or `validate_task` for the reviewer. Coleo
+uploads the file before queuing the report. The Inbox can display both
+images after the arm shuts down. If the upload fails, retry with a valid file
+or omit the screenshot and describe the evidence in words.
 
 ## When to analyze mail
 

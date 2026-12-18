@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Hono } from "hono";
 import { initDatabase } from "../../db";
+import { readInboxBlockers } from "../inbox-blockers";
 import { Maildir } from "../../mail/maildir";
 import { createBrainRoutes } from "../routes/brain";
 import { createTasksRoutes } from "../routes/tasks";
@@ -81,4 +82,34 @@ test("reading the inbox and legacy Brain heartbeats never start a paid analysis"
     }
     expect(await Bun.file(join(root, "inbox-action-threads/active.lock")).exists()).toBe(false);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("cards show only the arm that reviewed the current request", async () => {
+  const db = await initDatabase(":memory:");
+  try {
+    const stamp = "2026-12-10T10:00:00Z";
+    const earlier = "2026-12-09T10:00:00Z";
+    const later = "2026-12-11T10:00:00Z";
+    db.run(`INSERT INTO tasks(id,subject,description,status,priority,created_at,updated_at,
+      blocked_reason,blocked_needs_human,blocked_at,blocked_human_notified_at,blocked_category)
+      VALUES('blocked','Review','', 'blocked','normal',?,?,'Choose registry',1,?,?,'bug')`, [stamp,stamp,stamp,stamp]);
+    db.run(`INSERT INTO tasks(id,subject,description,status,priority,created_at,updated_at,source_type,metadata)
+      VALUES('review','New finding','', 'completing','normal',?,?,'discovery',?)`,
+      [stamp,stamp,JSON.stringify({ humanReview: { status: "pending", requestedAt: stamp, validationNotes: "Tests passed" } })]);
+    function comment(task: string, author: string, created: string, content: string) {
+      db.run(`INSERT INTO task_comments(id,task_id,content,author_type,author_id,client,created_at)
+        VALUES(?,?,?,'arm',?,'mcp',?)`, [author,task,content,author,created]);
+    }
+    const reason = "Blocked-task review from Vega: still blocked.\n\nReason: Choose registry\n\nDetails";
+    comment("blocked","old",earlier,reason);
+    comment("blocked","other",later,reason.replace("registry","region"));
+    comment("review","Lyra",stamp,"Task validated and approved by Lyra\n\nNotes:\nTests passed");
+    const load = () => readInboxBlockers(db);
+    expect(load().find(row => row.id === "blocked")).toMatchObject({ reviewArm: null, resource: "bug", requestedBy: "brain" });
+    expect(load().find(row => row.id === "review")).toMatchObject({ reviewArm: "Lyra", resource: "discovery" });
+    comment("blocked","Vega",stamp,reason);
+    expect(load().find(row => row.id === "blocked")?.reviewArm).toBe("Vega");
+    db.run("UPDATE task_comments SET deleted=1 WHERE author_id='Vega'");
+    expect(load().find(row => row.id === "blocked")?.reviewArm).toBeNull();
+  } finally { db.close(); }
 });

@@ -146,3 +146,11 @@ test("infrastructure notices stay in runtime reports and bypass model evaluation
   expect(run.calls()).toBe(0);
   expect(run.judged).toHaveLength(0);
 });
+
+test("mail cards keep the reporting arm and message type separate from the sender", async () => {
+  const message = { ...source("a"), from: "brain@coleo.local",
+    headers: { "x-coleo-from": "Vega", "x-coleo-type": "discovery", "x-unrelated": "private" } };
+  const view = await prepareActionIndex(root, fixture([message]).input);
+  expect(view.sources[0]).toMatchObject({ from: "brain@coleo.local", reportedBy: "Vega", messageType: "discovery" });
+  expect(view.sources[0]).not.toHaveProperty("headers");
+});

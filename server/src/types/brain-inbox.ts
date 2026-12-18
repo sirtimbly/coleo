@@ -76,11 +76,15 @@ export function validateBrainInboxPayload(type: BrainInboxMessageType, payload: 
 		case "task_complete":
 			if (!hasString(payload, "taskId")) return "task_complete requires payload.taskId";
 			if (!hasString(payload, "summary")) return "task_complete requires payload.summary";
+			if (!hasOptionalString(payload, "screenshotPath")) return "task_complete payload.screenshotPath must be a string";
 			if (!hasOptionalStringArray(payload, "artifacts")) return "task_complete payload.artifacts must be string[]";
 			return null;
 		case "task_validation":
 		case "task_validate":
 			if (!hasString(payload, "taskId")) return `${type} requires payload.taskId`;
+			if (!hasOptionalString(payload, "screenshotPath") || !hasOptionalString(payload, "screenshot_path")) {
+				return `${type} screenshot path must be a string`;
+			}
 			if (!hasBoolean(payload, "approved")) return `${type} requires payload.approved`;
 			if (!hasString(payload, "notes")) return `${type} requires payload.notes`;
 			return null;

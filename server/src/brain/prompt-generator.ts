@@ -17,6 +17,7 @@ import {
 } from "./discovery-summarizer";
 import { resolveBrainModelConfig } from "./model-config";
 
+import { SCREENSHOT_INSTRUCTIONS } from "../shared/review-screenshot";
 import { formatTaskAttachmentList } from "../lib/prompt-attachments";
 import {
 	isValidationTaskSubject,
@@ -1176,7 +1177,7 @@ async function getTaskRelatedDiscoveries(
 
 type AssignmentIdentity =
 	| { kind: "bug"; bugId: string; status: string }
-	| { kind: "task"; linkedBug?: { id: string; status: string }; unmappedInvestigation?: boolean };
+	| { kind: "task"; validation?: boolean; linkedBug?: { id: string; status: string }; unmappedInvestigation?: boolean };
 
 async function getTaskBySubject(
 	db: BrainDb,
@@ -1205,6 +1206,7 @@ async function getTaskBySubject(
 			return {
 				identity: {
 					kind: "task",
+					validation: Boolean(result.sourceRef && isValidationTaskSubject(result.subject)),
 					linkedBug: bug ? { id: bug.id, status: bug.status } : undefined,
 					unmappedInvestigation: investigation && !bug,
 				},
@@ -1311,6 +1313,11 @@ function generateInstructions(task: Task, identity: AssignmentIdentity = { kind:
 	const domain = task.domain?.toLowerCase() || "";
 	const subject = task.subject.toLowerCase();
 	const isBugTask = identity.kind === "bug";
+	if (identity.kind === "task" && identity.validation) {
+		return `Check the original work independently against the acceptance criteria.
+For a bug, say whether you reproduced the original behavior and distinguish that from checking a fix.
+Report the result with validate_task and your assigned validation task ID.` + getClassificationPrompt("qa");
+	}
 
 	// These domain-specific instructions are embedded directly into the
 	// `get_full_briefing` response, so keep them short, operational, and safe to
@@ -1402,6 +1409,9 @@ function buildContextBundle(
 	const completionGuidance = identity.kind === "bug"
 		? `Bug ID: "${identity.bugId}" (current status: ${identity.status})
 Use update_bug_status for this bug when the evidence warrants a status change. Include a resolution when resolving it.`
+		: identity.validation
+		? `Task ID: "${task.id}"
+Use validate_task with this task_id, approved, notes and an optional screenshot_path.`
 		: `Task ID: "${task.id}"
 Use complete_task with this task_id, a summary, and artifacts when the task is complete.
 ${identity.linkedBug
@@ -1451,6 +1461,7 @@ ${context.planExcerpt.length > 600 ? "\n[... more in .project/plan.md ...]" : ""
 === END CONTEXT BUNDLE ===
 
 ${completionGuidance}
+${identity.kind === "task" && !task.description.includes(SCREENSHOT_INSTRUCTIONS) ? SCREENSHOT_INSTRUCTIONS : ""}
 
 Good luck!`;
 }

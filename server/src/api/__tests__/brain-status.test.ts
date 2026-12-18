@@ -6,6 +6,7 @@ import {
   detectBrainModelAccessIssue,
   serializeBrainModelAccessIssue,
 } from "../../brain/model-access";
+import { formatErrorResponse } from "../middleware/error";
 import { createBrainRoutes } from "../routes/brain";
 
 function createTestDb(): Database {
@@ -92,6 +93,38 @@ describe("brain status API", () => {
 
   afterEach(() => {
     db.close();
+  });
+
+  it("identifies workspace settings and defaults without exposing config secrets", async () => {
+    db.run("INSERT INTO config VALUES ('brain_max_arms','3'),('example_key','private')");
+    const response = await (await app.request("/api/brain/config")).json();
+    expect(response.brain).toMatchObject({ maxArms: 3, sources: { maxArms: "workspace", pollIntervalMs: "default" } });
+    expect(JSON.stringify(response)).not.toContain("private");
+  });
+
+  it("resumes only unchanged workspace holds and preserves an existing Brain pause", async () => {
+    db.exec(`ALTER TABLE arms ADD COLUMN updated_at TEXT;
+      INSERT INTO arms (id,status) VALUES ('a','idle'),('b','busy'),('c','paused'),('d','stopped');`);
+    const post = (action: string) => app.request("/api/brain/" + action, {method: "POST"});
+    expect((await post("pause")).status).toBe(200);
+    expect(await (await post("workspace/pause")).json()).toMatchObject({paused:true,changedArms:2});
+    db.run("UPDATE arms SET status='stopped' WHERE id='b'");
+    expect(await (await post("workspace/resume")).json()).toMatchObject({resumed:true,changedArms:1});
+    expect(db.query("SELECT status FROM arms ORDER BY id").values()).toEqual([["idle"],["stopped"],["paused"],["stopped"]]);
+    expect(await (await app.request("/api/brain/status")).json()).toMatchObject({brain:{operatorPaused:true,workspacePaused:false}});
+  });
+
+  it("preserves a manual pause across late poll writes and never fabricates a poll", async () => {
+    app.onError((error, c) => formatErrorResponse(c, error));
+    expect((await app.request("/api/brain/pause", { method: "POST" })).status).toBe(200);
+    await app.request("/api/brain/state", { method: "PATCH", body: JSON.stringify({ status: "running" }) });
+    const paused = await (await app.request("/api/brain/status")).json();
+    expect(paused.brain).toMatchObject({ status: "paused", operatorPaused: true, lastPollAt: null });
+    expect((await app.request("/api/brain/resume", { method: "POST" })).status).toBe(200);
+    expect(db.query("SELECT status,last_poll_at FROM brain_state").get()).toEqual({ status: "running", last_poll_at: null });
+    db.run("UPDATE brain_state SET status='paused'");
+    expect((await app.request("/api/brain/resume", { method: "POST" })).status).toBe(409);
+    expect(db.query("SELECT status FROM brain_state").get()).toEqual({ status: "paused" });
   });
 
   it("starts the process even when stored status already says running without inventing a poll", async () => {
