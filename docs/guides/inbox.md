@@ -10,6 +10,18 @@ the question here is “What needs my decision?” The number **waiting on you**
 counts decision rows, not unread messages. Several reminders, or several tasks
 waiting on the same answer, can appear in one row.
 
+## Find a decision
+
+Use **Blockers** to see blocked work and planning gates, or **Approvals** to
+review completed work. **Mail** appears when an open mail request has no linked
+blocker. **Search decisions** matches subjects, task IDs, reasons, and analyzed
+mail context. Filter counts update as you type. Use **Raw messages** to search
+the original conversations.
+
+In a wide pane, select a row to read it beside the queue. The previous and next
+buttons follow the filtered list. In a narrow pane, open the row to read and
+respond inline.
+
 ## Unblock a task
 
 Suppose an Arm is ready to publish a package but needs you to choose a registry.

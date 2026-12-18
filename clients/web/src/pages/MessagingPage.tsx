@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@heroui/react";
-import { ArrowUpRight, History, MessageSquarePlus, Sparkles, XCircle } from "lucide-react";
+import { ArrowUpRight, History, ListChecks, Mail, MessageSquarePlus, Sparkles, XCircle } from "lucide-react";
 
 import { DeferredAdaptiveCardView } from "@/adaptive-cards/AdaptiveCardView";
 import { BRAIN_CARD_CREATOR } from "@/adaptive-cards/card-creators";
@@ -74,12 +74,12 @@ function ProfileMessagingPage({ projection }: { projection: "inbox" | "mail" }) 
 	if (projection === "mail") return <MessagingCollection projection={projection} />;
 	const raw = params.get("mode") === "messages" || params.has("facet") || params.has("mailbox");
 	return <div className="flex h-full min-h-0 flex-col">
-		<div role="group" aria-label="Inbox display" className="flex shrink-0 gap-1 border-b border-border bg-surface px-3 py-2">
-			{[{ id: "actions", label: "Action threads" }, { id: "messages", label: "Raw messages" }].map(mode =>
+		<div role="group" aria-label="Inbox display" className="flex shrink-0 gap-4 border-b border-border bg-surface px-4">
+			{[{ id: "actions", label: "Action threads", icon: ListChecks }, { id: "messages", label: "Raw messages", icon: Mail }].map(mode =>
 				<button key={mode.id} type="button" aria-pressed={(mode.id === "messages") === raw}
-					className={`min-h-8 rounded-md px-3 text-sm focus-visible:outline-2 focus-visible:outline-accent ${((mode.id === "messages") === raw) ? "bg-surface-secondary font-semibold" : "text-muted-foreground hover:bg-surface-secondary"}`}
+					className={`inline-flex min-h-10 items-center gap-2 border-b-2 px-1 text-sm focus-visible:outline-2 focus-visible:outline-accent ${((mode.id === "messages") === raw) ? "border-accent font-semibold" : "border-transparent text-muted-foreground hover:text-foreground"}`}
 					onClick={() => { const next = new URLSearchParams(params); next.set("mode", mode.id);
-						if (mode.id === "actions") { next.delete("facet"); next.delete("mailbox"); } setParams(next); }}>{mode.label}</button>)}
+						if (mode.id === "actions") { next.delete("facet"); next.delete("mailbox"); } setParams(next); }}><mode.icon size={16} aria-hidden/>{mode.label}</button>)}
 		</div>
 		<div className="min-h-0 flex-1">{raw ? <MessagingCollection projection={params.get("mode") === "messages" ? "mail" : "inbox"} /> : <InboxActionThreads />}</div>
 	</div>;

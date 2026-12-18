@@ -90,3 +90,48 @@ test('resolve a verified blocker before mailbox analysis finishes', async ({ pag
   await expect(page.getByRole('heading', {name:/Choose package visibility/})).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('search, filter and step through decisions without losing a response on resize', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installMockApi(page);
+  const base = { priority: 'normal', waitingSince: '2026-12-10T13:00:00Z', version: 'v1', dependents: 0 };
+  const notes = 'Tested the student form. '.repeat(20) + 'Signature accepted.';
+  await page.route('**/api/workbench/inbox/blockers', route => route.fulfill({ json: { blockers: [
+    { ...base, kind: 'approval', id: 'task-1', subject: 'Review the form', reason: notes },
+    { ...base, kind: 'blocked', id: 'task-2', subject: 'Select package visibility [Catalog: abc-123]',
+      reason: 'Choose a private registry.' },
+    { ...base, kind: 'blocked', id: 'task-3', subject: 'Unlock staging', reason: 'Choose the next deploy window.' },
+  ] } }));
+  await page.route('**/api/workbench/inbox/action-threads/snapshot', route => route.fulfill({ json: {
+    status: 'error', error: 'Could not validate mail.', threads: [], sources: [], needsReview: [],
+  } }));
+  await page.goto('/messaging');
+  const inbox = page.getByRole('region', { name: 'Current action threads' });
+  await expect(inbox.getByText(notes, { exact: true })).toBeVisible();
+  await inbox.getByText('Mail analysis failed').click();
+  await expect(inbox.getByText(/Could not validate mail/)).toBeVisible();
+  await inbox.getByText('Mail analysis failed').click();
+  await inbox.getByRole('button', { name: 'Blockers 2' }).click();
+  await expect(inbox.getByText('abc-123')).toBeVisible();
+  await inbox.getByRole('button', { name: 'Next decision' }).click();
+  await expect(inbox.getByText('Choose the next deploy window.')).toBeVisible();
+  await expect(inbox.getByRole('button', { name: 'Next decision' })).toBeDisabled();
+  await inbox.getByRole('button', { name: 'Previous decision' }).click();
+  const search = inbox.getByRole('searchbox', { name: 'Search decisions' });
+  await search.fill('DEPLOY');
+  await expect(inbox.getByRole('article')).toHaveCount(1);
+  await expect(inbox.getByText('Choose the next deploy window.')).toBeVisible();
+  await search.fill('task-1');
+  await expect(inbox.getByText('No matching decisions.')).toBeVisible();
+  await inbox.getByRole('button', { name: 'Approvals 1' }).click();
+  await inbox.getByRole('button', { name: 'Request changes' }).click();
+  const answer = inbox.getByLabel('Which changes are required?');
+  await answer.fill('Check on a phone.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(answer).toHaveValue('Check on a phone.');
+  await expect(inbox.getByRole('button', { name: 'Next decision' })).toBeHidden();
+  await inbox.getByRole('button', { name: 'Cancel' }).click();
+  await inbox.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(inbox.getByRole('button', { name: 'All 3' })).toBeVisible();
+});

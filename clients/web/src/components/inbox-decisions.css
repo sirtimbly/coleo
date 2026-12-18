@@ -1,0 +1,264 @@
+.decision-inbox {
+  --selected: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --blue: color-mix(in srgb, var(--accent) 70%, var(--foreground));
+  --amber: color-mix(in srgb, var(--warning) 58%, var(--foreground));
+  --subtle: color-mix(in oklch, var(--muted-foreground) 82%, var(--foreground));
+  container: decisions / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.decision-inbox :is(button, summary) { cursor: pointer; }
+.decision-inbox button:disabled { cursor: default; opacity: .45; }
+.decision-inbox :is(button, summary, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.decision-header, .decision-heading, .decision-analysis, .decision-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+
+.decision-header, .decision-notice {
+  justify-content: space-between;
+  padding: .85rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  font-size: .875rem;
+}
+
+.decision-heading h1 { font-size: 1.3rem; font-weight: 700; }
+.decision-heading span, .decision-analysis { font-size: .8125rem; color: var(--subtle); }
+.decision-analysis button, .decision-analysis summary {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  color: var(--foreground);
+}
+.decision-analysis button svg { color: var(--blue); }
+.decision-analysis summary { color: var(--amber); }
+.decision-analysis summary::after {
+  content: '';
+  width: .4rem;
+  height: .4rem;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg) translateY(-2px);
+}
+.decision-analysis details[open] summary::after { transform: rotate(225deg); }
+.decision-analysis summary:hover { text-decoration: underline; }
+.decision-analysis details > div { max-width: 52ch; margin-top: .3rem; }
+.decision-notice { background: var(--selected); }
+
+.decision-body {
+  --list-width: clamp(22rem, 34%, 31rem);
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.decision-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: var(--list-width);
+  border-right: 1px solid var(--border);
+}
+
+.decision-tools {
+  padding: .875rem 1rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.decision-search {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding-inline: .6rem;
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: var(--subtle);
+}
+
+.decision-search:focus-within { border-color: var(--accent); }
+.decision-search input {
+  width: 0;
+  flex: 1;
+  height: 2.125rem;
+  outline: none;
+  color: var(--foreground);
+  font: 400 .875rem var(--font-body);
+}
+.decision-search input::-webkit-search-cancel-button { display: none; }
+
+.decision-filters {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  margin-top: .25rem;
+}
+.decision-filters button {
+  white-space: nowrap;
+  color: var(--subtle);
+  border-bottom: 2px solid transparent;
+  min-height: 2.5rem;
+  font-size: .8125rem;
+}
+.decision-filters span { font: 400 .8125rem var(--font-body); font-variant-numeric: tabular-nums; }
+.decision-filters button:hover { color: var(--foreground); }
+.decision-filters [aria-pressed=true] { border-color: var(--accent); color: var(--blue); }
+
+.decision-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.decision-item { border-bottom: 1px solid var(--border); }
+.decision-row {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: .85rem 1.1rem;
+  font-size: .9rem;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+.decision-row:hover { background: var(--background); }
+.decision-row[aria-expanded=true] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.decision-subject {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: .375rem;
+}
+.decision-caret { display: none; }
+
+.decision-meta, .decision-kind, .decision-priority, .decision-step {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+.decision-meta {
+  flex-wrap: wrap;
+  gap: .3rem .85rem;
+  color: var(--subtle);
+  font: 500 .8rem/1.35 var(--font-body);
+}
+.decision-kind { font-weight: 600; color: var(--blue); }
+.decision-meta:is([data-kind=blocked],[data-kind=planning]) .decision-kind { color: var(--amber); }
+.decision-priority { gap: .1rem; text-transform: capitalize; }
+.decision-priority[data-priority=critical] { color: var(--danger); }
+.decision-row time { margin-left: auto; }
+
+/* Keep the open response form mounted when a workbench split changes width.
+   The body owns the reader's positioning, outside the scrolling list. */
+.decision-reader, .decision-placeholder {
+  position: absolute;
+  inset: 0 0 0 var(--list-width);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.decision-reader-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .7rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.decision-step {
+  flex-shrink: 0;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--subtle);
+}
+.decision-step span { margin-right: .4rem; }
+.decision-step button {
+  display: grid;
+  place-items: center;
+  min-width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  color: var(--foreground);
+}
+.decision-step button:enabled:hover { background: var(--surface-secondary); }
+
+.decision-content {
+  max-width: 53rem;
+  margin: auto;
+  padding: clamp(1.5rem, 3cqi, 3rem);
+}
+.decision-title {
+  font: 650 clamp(1.25rem, 1.65cqi, 1.625rem)/1.35 var(--font-interface);
+  letter-spacing: -.025em;
+  margin-bottom: 1.25rem;
+}
+.decision-catalog {
+  color: var(--subtle);
+  font-size: .8125rem;
+  margin-bottom: 1rem;
+}
+.decision-title + .decision-catalog { margin-top: -.7rem; }
+.decision-catalog code { margin-left: .3rem; font-size: .75rem; }
+.decision-reason { margin-block: 1.25rem; }
+.decision-reason h4 {
+  color: var(--subtle);
+  font-size: .8125rem;
+  margin-bottom: .375rem;
+}
+.decision-primary { background: color-mix(in oklch, var(--accent) 85%, black); }
+.decision-primary:enabled:hover { background: color-mix(in oklch, var(--accent) 75%, black); }
+.decision-evidence { border-top: 1px solid var(--border); padding-top: 1rem; margin-top: 1.5rem; }
+
+.decision-extras {
+  border-top: 1px solid var(--border);
+  background: var(--background);
+  max-height: 45%;
+  overflow-y: auto;
+  padding: .75rem 1rem 1.5rem;
+}
+.decision-extras > * + * { margin-top: .65rem; }
+.decision-empty, .decision-placeholder {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .75rem;
+  align-items: center;
+  text-align: center;
+  font-size: .875rem;
+  color: var(--subtle);
+  padding: 2rem 1rem;
+}
+.decision-empty button { color: var(--blue); }
+
+@container decisions (max-width: 52rem) {
+  .decision-sidebar { width: 100%; border: 0; }
+  .decision-reader { position: static; overflow: visible; }
+  .decision-reader-bar, .decision-placeholder { display: none; }
+  .decision-row { padding-right: 2.5rem; }
+  .decision-row[aria-expanded=true] .decision-subject { display: block; }
+  .decision-caret { display: block; position: absolute; top: .9rem; right: .9rem; }
+  .decision-row[aria-expanded=true] .decision-caret { transform: rotate(180deg); }
+  .decision-content { padding: 1rem; }
+  .decision-title { display: none; }
+  .decision-title + .decision-catalog { margin-top: 0; }
+  .decision-reason { margin-top: 0; }
+  .decision-header { padding: .6rem 1rem; }
+  .decision-heading, .decision-analysis { width: 100%; justify-content: space-between; gap: .4rem; }
+  .decision-heading h1 { font-size: 1.1rem; }
+  .decision-heading span, .decision-analysis, .decision-analysis button { font-size: .75rem; }
+  .decision-tools { padding-top: .5rem; }
+  .decision-filters { gap: .75rem; }
+  .decision-meta { gap: .3rem .6rem; }
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .decision-inbox * { transition: none; }
+}
