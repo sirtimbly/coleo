@@ -24,6 +24,8 @@ RUN apt-get update && apt-get install -y \
     curl \
     git \
     libunwind8 \
+    procps \
+    && ps -p $$ -o lstart= -o command= \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=awscli /usr/local/aws-cli /usr/local/aws-cli
