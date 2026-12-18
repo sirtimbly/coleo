@@ -253,7 +253,7 @@ export function DashboardPage() {
         setShowProjectSetup(false);
         return;
       }
-      void api.getProjectSetupStatus()
+      void api.getPlanRequired()
         .then((projectSetup) => {
           if (active) setShowProjectSetup(projectSetup.required);
         })
@@ -304,7 +304,7 @@ export function DashboardPage() {
         }} />
         {showProjectSetup ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>Give the Brain a project plan.</span>
-          <a href="/setup" target="_blank" rel="noreferrer" className="text-accent" onClick={() => { markProjectSetupOpened(); setShowProjectSetup(false); }}>Open setup</a>
+          <a href="/plan" target="_blank" rel="noreferrer" className="text-accent" onClick={() => { markProjectSetupOpened(); setShowProjectSetup(false); }}>Open plan</a>
         </div> : null}
         <section aria-labelledby="dashboard-work" className="rounded-lg bg-surface px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -327,7 +327,7 @@ export function DashboardPage() {
             </div>
           </details>
           <div className="flex flex-wrap items-center gap-3 mt-3">
-            <NavigationButton size="sm" onPress={() => navigate('/setup', '?path=.project%2Fplan.md')}>Edit plan</NavigationButton>
+            <NavigationButton size="sm" onPress={() => navigate('/plan', '')}>Edit plan</NavigationButton>
             <NavigationButton size="sm" onPress={() => navigate('/messaging', '?facet=attention')}>Open Inbox{status && !stale('status') ? ` · ${status.proposals.open} open proposals` : ''}</NavigationButton>
           </div>
           <details className="mt-3" onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>

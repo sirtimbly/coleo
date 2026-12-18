@@ -10,7 +10,7 @@ banner:
 
 # Planning Gate
 
-If your agents show `planning_blocked`, open **Config** and read **Last save
+If your agents show `planning_blocked`, open **Plan** and read **Last save
 review**. Resolve the missing decision in the plan, then choose **Save & check**.
 For example, if a task asks for an import tool without specifying a file format,
 add a sample input and the output you expect.

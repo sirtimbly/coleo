@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { Hono } from "hono";
 import fg from "fast-glob";
 
-import { parsePlanFile } from "../../brain/plan-parser";
+import { parsePlanContent, parsePlanFile } from "../../brain/plan-parser";
 import { applyPlanTasks, previewPlanTasks } from "../services/plan-task-review";
 import { BrainTemplateManager } from "../../brain/template-manager";
 import {
@@ -26,6 +26,7 @@ import {
 	draftPlanForNewGoal,
 	formatPlanWithConfiguredModel,
 	hasStructuredPlanTasks,
+	listProjectDocumentMetadata,
 	listProjectPlanDocuments,
 	validateEditablePlanPath,
 	validateEditableTemplatePath,
@@ -189,30 +190,61 @@ export function createProjectSetupRoutes(options: ProjectSetupRouteOptions = {})
 			: { workspace: getWorkspace(), path };
 	const brainTemplates = new BrainTemplateManager(coleoDir, () => {});
 
-	app.get("/", async (c) => {
-		const workspace = getWorkspace();
-		const db = c.get("db");
+	async function configPaths(): Promise<string[]> {
 		await brainTemplates.ensureTemplatesExist();
-		const [candidates, canonical, projectDocuments, templateFiles, workspaceTree, toolbarPaths, runtimeFiles] = await Promise.all([
-			discoverProjectPlans(workspace),
-			workspace.readText(CANONICAL_PLAN_PATH),
-			listProjectPlanDocuments(workspace),
-			listSetupTemplateFiles(coleoDir),
-			listProjectTreePaths(workspace),
+		const [toolbarPaths, runtimeFiles] = await Promise.all([
 			listWorkbenchToolbarProjectionPaths(coleoDir),
 			fg(["**/*.{md,markdown,txt,toml,jinja}"], {
 				cwd: runtimeWorkspace.root, dot: true, onlyFiles: true, followSymbolicLinks: false,
 				ignore: ["**/.git/**", "**/node_modules/**"],
 			}),
 		]);
-		const parsed = canonical ? await parsePlanFile(CANONICAL_PLAN_PATH, workspace) : null;
+		return [...runtimeFiles.map((path) => `.coleo/${path}`), ...toolbarPaths].sort();
+	}
+
+	// The runtime directory is local even when the checkout lives on a remote Arm Host.
+	app.get("/config", async (c) => c.json({ projectTree: await configPaths() }));
+	app.get("/plan", async (c) => {
+		const canonicalPlan = await getWorkspace().readText(CANONICAL_PLAN_PATH);
+		return c.json({ canonicalPlan, defaultContent: DEFAULT_PLAN_TEMPLATE });
+	});
+	app.get("/required", async (c) => {
+		if (taskCount(c.get("db")) > 0) return c.json({ required: false });
+		const plan = await getWorkspace().readText(CANONICAL_PLAN_PATH);
+		return c.json({ required: !plan || parsePlanContent(CANONICAL_PLAN_PATH, plan.content).tasks.length === 0 });
+	});
+	app.get("/documents", async (c) => {
+		const workspace = getWorkspace();
+		const [paths, projectDocuments] = await Promise.all([
+			workspace.gitFiles(),
+			listProjectDocumentMetadata(workspace),
+		]);
+		const projectTree = Array.from(new Set([
+			...paths.filter((path) => path !== ".coleo" && !path.startsWith(".coleo/")),
+			...projectDocuments.map((file) => file.path),
+		])).sort();
+		return c.json({ projectTree, projectDocuments });
+	});
+
+	// Compatibility for clients that still request the combined setup payload.
+	app.get("/", async (c) => {
+		const workspace = getWorkspace();
+		const db = c.get("db");
+		const runtimePaths = await configPaths();
+		const [candidates, canonical, projectDocuments, templateFiles, workspaceTree] = await Promise.all([
+			discoverProjectPlans(workspace),
+			workspace.readText(CANONICAL_PLAN_PATH),
+			listProjectPlanDocuments(workspace),
+			listSetupTemplateFiles(coleoDir),
+			listProjectTreePaths(workspace),
+		]);
+		const parsed = canonical ? parsePlanContent(CANONICAL_PLAN_PATH, canonical.content) : null;
 		const tasks = taskCount(db);
 		const canonicalTaskCount = parsed?.tasks.length ?? 0;
 		const projectTree = Array.from(new Set([
 			...workspaceTree.filter((path) => path !== ".coleo" && !path.startsWith(".coleo/")),
-			...runtimeFiles.map((path) => `.coleo/${path}`),
+			...runtimePaths,
 			...templateFiles.map((file) => file.path),
-			...toolbarPaths,
 		])).sort();
 
 		return c.json({

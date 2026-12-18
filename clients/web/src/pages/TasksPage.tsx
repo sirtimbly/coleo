@@ -813,7 +813,7 @@ export function TasksPage() {
 								<NavigationButton
 									size="sm"
 									onPress={() => openWorkspaceRoute(
-										{ pathname: "/setup", search: "", title: "Plan & Documents" },
+										{ pathname: "/plan", search: "", title: "Plan" },
 										"split",
 									)}
 								>

@@ -40,6 +40,7 @@ export class DocWatcher {
   private readonly workspace: WorkspaceAccess;
   private pollInterval: NodeJS.Timeout | null = null;
   private running = false;
+  private pendingCheck: Promise<void> | null = null;
 
   constructor(projectRoot: string, workspace?: WorkspaceAccess) {
     this.projectRoot = projectRoot;
@@ -52,7 +53,8 @@ export class DocWatcher {
     console.log("[DocWatcher] Starting documentation watcher...");
     await this.refresh(false);
     this.pollInterval = setInterval(() => {
-      void this.refresh(true).catch((error) => {
+      if (this.pendingCheck) return;
+      void this.checkForChanges().catch((error) => {
         console.log(`[DocWatcher] Poll failed: ${error instanceof Error ? error.message : String(error)}`);
       });
     }, 5000);
@@ -117,8 +119,12 @@ export class DocWatcher {
   }
 
   /** Run one metadata poll immediately. Useful for deterministic callers and tests. */
-  async checkForChanges(): Promise<void> {
-    await this.refresh(true);
+  checkForChanges(): Promise<void> {
+    // A remote scan can outlast several polling intervals.
+    this.pendingCheck ??= this.refresh(true).finally(() => {
+      this.pendingCheck = null;
+    });
+    return this.pendingCheck;
   }
 
   private async refresh(emitChanges: boolean): Promise<void> {
