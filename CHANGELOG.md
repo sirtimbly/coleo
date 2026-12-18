@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 (2026-12-18)
+
+## What's Changed
+* fix(web): separate plan and config so slow checkouts cannot block settings by @sirtimbly in https://github.com/sirtimbly/coleo/pull/141
+
+
+**Full Changelog**: https://github.com/sirtimbly/coleo/compare/coleo-v1.1.0...coleo-v1.1.1
+
 ## 1.1.0 (2026-12-18)
 
 ## What's Changed
