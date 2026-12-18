@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 (2026-12-18)
+
+## What's Changed
+* docs: lead with one-step installation and a two-agent quickstart by @sirtimbly in https://github.com/sirtimbly/coleo/pull/135
+* feat: add design feedback and fix installer bootstrap by @sirtimbly in https://github.com/sirtimbly/coleo/pull/137
+* docs: add architecture diagrams and update client-server documentation by @sirtimbly in https://github.com/sirtimbly/coleo/pull/139
+* fix(cloudflare): install procps for control container startup by @sirtimbly in https://github.com/sirtimbly/coleo/pull/140
+
+
+**Full Changelog**: https://github.com/sirtimbly/coleo/compare/coleo-v1.0.0...coleo-v1.1.0
+
 ## 1.0.0 (2026-12-15)
 
 ## What's Changed
