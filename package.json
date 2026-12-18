@@ -1,6 +1,6 @@
 {
 	"name": "coleo",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "AI agent orchestrator using the Octopus Model",
 	"type": "module",
 	"private": false,
