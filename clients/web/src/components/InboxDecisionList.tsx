@@ -3,9 +3,8 @@ import {
   ArrowUp, Bot, Brain, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CirclePause, GitBranch,
   Inbox, MailQuestion, OctagonAlert, Search, ShieldCheck, X,
 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib';
-import { useWorkbenchProfile } from '@/workbench/profile-context';
+import { useReviewEvidence, useReviewComment } from './inbox-review';
+import { isInvestigationReview, reportedBehavior, reviewExcerpt } from './inbox-review-copy';
 import { decisionCard } from './inbox-decision-card';
 
 import type { DecisionCard } from './inbox-decision-card';
@@ -49,7 +48,7 @@ function DecisionMeta({ row, card }: { row: InboxDecision; card?: DecisionCard }
     {card && <span className="decision-resource" data-resource={card.resource}>
       <card.icon size={15} aria-hidden/>{card.label}
     </span>}
-    <span className="decision-kind"><Icon size={15} aria-hidden/>{label}</span>
+    <span className="decision-kind"><Icon size={15} aria-hidden/>{first && isInvestigationReview(first) ? 'Review findings' : label}</span>
     {!card && (priority === 'critical' || priority === 'high') &&
       <span className="decision-priority" data-priority={priority}>
         <ArrowUp size={13} strokeWidth={2.5} aria-hidden/>{priority} priority
@@ -61,10 +60,8 @@ function DecisionMeta({ row, card }: { row: InboxDecision; card?: DecisionCard }
   </span>;
 }
 
-// Older APIs omitted review attribution. Only check visible cards on those servers,
-// and cache just the matching name, never the discussion bodies.
-function LegacyReviewer({ task }: { task: InboxBlocker }) {
-  const { profileId } = useWorkbenchProfile();
+// Only fetch supplemental evidence for visible rows. The reader shares these queries.
+function useVisibleCard() {
   const marker = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -78,26 +75,26 @@ function LegacyReviewer({ task }: { task: InboxBlocker }) {
     observer.observe(marker.current);
     return () => observer.disconnect();
   }, []);
+  return { marker, visible };
+}
+
+function InvestigationPreview({ task }: { task: InboxBlocker }) {
+  const { marker, visible } = useVisibleCard();
+  const report = useReviewEvidence(task, visible)?.report;
+  return <span ref={marker} className="decision-subject">
+    {report ? reportedBehavior(report).observation : reviewExcerpt(task.reason)}
+  </span>;
+}
+
+function LegacyReviewer({ task }: { task: InboxBlocker }) {
+  const { marker, visible } = useVisibleCard();
   const approval = task.kind === 'approval';
-  const { data: name } = useQuery({
-    queryKey: ['inbox-reviewer', profileId, task.id, task.version],
-    enabled: visible,
-    retry: false,
-    staleTime: Infinity,
-    queryFn: async () => {
-      const { discussions } = await api.getTaskDiscussions(encodeURIComponent(task.id), { limit: 4 });
-      if (!Array.isArray(discussions)) return null;
-      const review = discussions.find(comment => comment.authorType === 'arm' && !comment.deleted
-        && comment.createdAt >= task.waitingSince && (approval
-          ? comment.content.startsWith('Task validated and approved by ') && comment.content.endsWith(`\nNotes:\n${task.reason}`)
-          : comment.content.startsWith('Blocked-task review from ') && comment.content.includes(`\nReason: ${task.reason}\n`)));
-      return review?.authorName || review?.authorId || null;
-    },
-  });
+  const data = useReviewComment(task, visible);
+  const name = data?.name;
   return <span ref={marker} className="decision-reviewer">
     {name && <>
       {!approval && <span className="decision-sender"><Brain size={15} aria-hidden/>Brain</span>}
-      <span className="decision-arm"><Bot size={15} aria-hidden/><span>{approval ? 'Validated' : 'Reviewed'} by {name}</span></span>
+      <span className="decision-arm"><Bot size={15} aria-hidden/><span>{approval && !isInvestigationReview(task) ? 'Validated' : 'Reviewed'} by {name}</span></span>
     </>}
   </span>;
 }
@@ -180,6 +177,8 @@ export function InboxDecisionList({ queue, sources, empty, onSelect, renderDetai
           const first = row.blockers[0];
           const card = cards.get(row.id)!;
           const legacy = row.blockers.length === 1 && first.kind !== 'planning' && first.resource === undefined;
+          const approval = first?.kind === 'approval';
+          const investigation = first && isInvestigationReview(first);
           const urgent = first?.priority === 'high' || first?.priority === 'critical';
           const catalog = row.title.match(/\s+\[Catalog: ([^\]]+)\]$/);
           const subject = catalog ? row.title.slice(0, catalog.index) : row.title;
@@ -189,7 +188,8 @@ export function InboxDecisionList({ queue, sources, empty, onSelect, renderDetai
                 aria-expanded={expanded} onFocus={() => { if (expanded) setSelected(row.id); }}
                 onClick={() => select(expanded ? null : row.id)}>
                 <DecisionMeta row={row} card={card}/>
-                <span className="decision-subject">
+                {investigation && <InvestigationPreview task={first}/>}
+                <span className={investigation ? 'decision-reference' : 'decision-subject'}>
                   {card.resource === 'bug' ? subject.replace(/^Investigate Bug: /, '') : subject}
                 </span>
                 {(card.sender || card.arm || urgent || legacy) && <span className="decision-origin">
@@ -219,8 +219,8 @@ export function InboxDecisionList({ queue, sources, empty, onSelect, renderDetai
                 </div>
               </div>
               <div className="decision-content">
-                <div className="decision-title">{subject}</div>
-                {catalog && <p className="decision-catalog">Catalog <code>{catalog[1]}</code></p>}
+                {!investigation && <div className={approval ? 'decision-approval-title' : 'decision-title'}>{subject}</div>}
+                {!investigation && catalog && <p className="decision-catalog">Catalog <code>{catalog[1]}</code></p>}
                 {first && first.dependents > 0 && <p className="text-sm text-muted-foreground">
                   {first.dependents} dependent {first.dependents === 1 ? 'task' : 'tasks'}
                 </p>}

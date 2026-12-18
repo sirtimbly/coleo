@@ -175,7 +175,8 @@ If you are a source code arm and requirements change:
 ### Task Workflow (Use These First!)
 - get_full_briefing - Get your assigned task with full context bundle (START HERE)
 - get_task_determination - Get brain's recommendation for what to work on next
-- complete_task - Mark a task as done with summary and artifacts
+- complete_task - Report completed work with summary, artifacts and optional screenshot_path
+- validate_task - Report the verdict for a validation assignment with notes and optional screenshot_path
 - submit_status_report - Report progress, issues, or blockers
 
 ### Mailbox and Assignment Tools

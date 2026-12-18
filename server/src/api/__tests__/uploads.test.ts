@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { Hono } from "hono";
-import { mkdtemp, readFile, rm } from "fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 
+import { uploadReviewScreenshot } from "../../mcp/tools/review-screenshot";
+import { SCREENSHOT_DIRECTORY } from "../../shared/review-screenshot";
 import { createUploadApiRoutes, createUploadContentRoutes } from "../routes/uploads";
 
 function createTestDb(): Database {
@@ -105,5 +107,38 @@ describe("uploads API", () => {
     expect(contentResponse.headers.get("content-type")).toBe("image/png");
     const servedBuffer = new Uint8Array(await contentResponse.arrayBuffer());
     expect(Array.from(servedBuffer)).toEqual(Array.from(fileContents));
+  });
+  it("uploads an arm screenshot and serves the relative link after the local copy is gone", async () => {
+    const path = SCREENSHOT_DIRECTORY + "/repro.png";
+    const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+    await mkdir(join(tempDir, SCREENSHOT_DIRECTORY), { recursive: true });
+    await writeFile(join(tempDir, path), image);
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      fetch: req => req.headers.get("X-API-Key") === "test-key" ? app.fetch(req) : new Response(null, { status: 401 }),
+    });
+    try {
+      const target = { apiUrl: server.url.origin, apiKey: "test-key", projectRoot: tempDir };
+      await expect(uploadReviewScreenshot(path, { ...target, apiKey: "wrong" })).rejects.toThrow("HTTP 401");
+      const link = await uploadReviewScreenshot(path, target);
+      expect(link).toMatch(/^\/uploads\/upload-[\w-]+\/content\?token=/);
+      await rm(join(tempDir, path));
+      const response = await app.request("http://browser.test" + link);
+      expect(response.status).toBe(200);
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(image);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  it("does not upload unrelated files, symlinks or non-PNG content", async () => {
+    const target = { apiUrl: "http://127.0.0.1:1", apiKey: "test-key", projectRoot: tempDir };
+    const dir = join(tempDir, SCREENSHOT_DIRECTORY);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "text.png"), "plain text");
+    await symlink(join(dir, "text.png"), join(dir, "link.png"));
+    await expect(uploadReviewScreenshot(SCREENSHOT_DIRECTORY + "/../other.png", target)).rejects.toThrow("relative path");
+    await expect(uploadReviewScreenshot(SCREENSHOT_DIRECTORY + "/text.png", target)).rejects.toThrow("as a PNG");
+    await expect(uploadReviewScreenshot(SCREENSHOT_DIRECTORY + "/link.png", target)).rejects.toThrow();
   });
 });

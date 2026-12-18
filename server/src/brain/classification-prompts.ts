@@ -8,7 +8,7 @@ const UNIVERSAL_TOOLS = ["get_full_briefing", "claim_task", "split_task", "submi
 const CLASSIFICATION_TOOLS: Readonly<Record<string, readonly string[]>> = {
 	architect: ["get_documentation", "find_relevant_docs", "share_note", "request_approval"],
 	development: ["get_documentation", "check_documentation_changes", "share_note", "request_approval"],
-	qa: ["get_documentation", "check_documentation_changes", "report_bug", "share_note"],
+	qa: ["validate_task", "get_documentation", "check_documentation_changes", "report_bug", "share_note"],
 	documentation: ["get_documentation", "check_documentation_changes", "update_documentation", "share_note"],
 	verify: ["get_documentation", "check_documentation_changes", "report_bug", "share_note"],
 	bug_fix: ["get_documentation", "check_documentation_changes", "report_bug", "request_approval"],

@@ -1,5 +1,7 @@
 import { Bot, Brain, Bug, ClipboardList, GitBranch, Lightbulb, Mail, ShieldCheck, TriangleAlert } from 'lucide-react';
 
+import { isInvestigationReview } from './inbox-review-copy';
+
 import type { LucideIcon } from 'lucide-react';
 import type { InboxActionSource } from '../../../../server/src/workbench/inbox-action-threads';
 import type { InboxDecision } from '../../../../server/src/workbench/inbox-decision-queue';
@@ -73,7 +75,7 @@ export function decisionCard(row: InboxDecision, sources: ReadonlyMap<string, In
   if (reviewers.size > 1) {
     arm = `${reviewers.size} reviewing arms`;
   } else if (first?.reviewArm && row.blockers.every(task => task.reviewArm === first.reviewArm)) {
-    arm = `${first.kind === 'approval' ? 'Validated' : 'Reviewed'} by ${first.reviewArm}`;
+    arm = `${first.kind === 'approval' && !isInvestigationReview(first) ? 'Validated' : 'Reviewed'} by ${first.reviewArm}`;
   } else if (!first && source?.reportedBy && !['brain', 'human', 'system'].includes(source.reportedBy.toLowerCase())) {
     arm = `Arm · ${source.reportedBy}`;
   }

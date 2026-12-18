@@ -1,3 +1,4 @@
+import { SCREENSHOT_INSTRUCTIONS } from "../shared/review-screenshot";
 import { isUpstreamProblem } from "../shared/upstream-problems";
 import { BUILD_COMMIT } from "../version";
 import { subjectToken } from "../nats/subject-token";
@@ -962,6 +963,14 @@ export class Brain {
 			return;
 		}
 
+		// Manual pauses survive a restart and are independent of automatic critical-bug holds.
+		// Leave in-memory state alone so resolving a manual pause cannot clear a critical-bug hold.
+		if (await this.getBrainConfigValue("brain_operator_paused") === "true") {
+			await this.saveState();
+			await this.notifyObservatory("paused");
+			return;
+		}
+
 		// Step 1: Validate the complete plan before processing anything that can
 		// create work or notifications. A blocked planning gate pauses the whole
 		// coordinator until a later lightweight poll observes recovery.
@@ -1814,11 +1823,13 @@ export class Brain {
 					taskId: string;
 					summary: string;
 					artifacts: string[];
+					screenshotPath?: string;
 				};
 				await this.completeTask(
 					payload.taskId,
 					payload.summary,
 					payload.artifacts,
+					payload.screenshotPath,
 				);
 				break;
 			}
@@ -2019,24 +2030,7 @@ export class Brain {
 				break;
 			}
 
-			case "task_validation": {
-				// Validator arm reports validation result
-				const payload = message.payload as {
-					taskId: string;
-					approved: boolean;
-					notes: string;
-					screenshot_path?: string;
-				};
-				await this.handleTaskValidation(
-					payload.taskId,
-					message.from,
-					payload.approved,
-					payload.notes,
-					payload.screenshot_path,
-				);
-				break;
-			}
-
+			case "task_validation":
 			case "task_validate": {
 				const payload = message.payload as {
 					taskId: string;
@@ -3258,6 +3252,7 @@ export class Brain {
 		summary: string,
 		artifacts: string[],
 		taskContext?: Task,
+		screenshotPath?: string,
 	): Promise<void> {
 		this.log(`Moving task ${taskId} to completing and queuing validation follow-up...`);
 
@@ -3289,6 +3284,7 @@ export class Brain {
 				completion: {
 					summary,
 					workerArmId,
+					screenshotPath,
 					reportedAt: new Date().toISOString(),
 				},
 			},
@@ -3377,7 +3373,7 @@ export class Brain {
 			}
 			const requireReview = !investigation || await this.responsibilityEnabled("bug-investigation-review");
 			if (requireReview) {
-				await this.requestHumanTaskApproval(originalTask, notes, originalTask.artifacts || []);
+				await this.requestHumanTaskApproval(originalTask, notes, originalTask.artifacts || [], screenshotPath);
 			} else {
 				await this.finalizeTaskCompletion(originalTaskId, notes, originalTask.artifacts || []);
 			}
@@ -3414,6 +3410,7 @@ export class Brain {
 		task: Task,
 		notes: string,
 		artifacts: string[],
+		screenshotPath?: string,
 	): Promise<void> {
 		const metadata = {
 			...(task.metadata || {}),
@@ -3422,6 +3419,7 @@ export class Brain {
 				requestedAt: new Date().toISOString(),
 				artifacts,
 				validationNotes: notes,
+				screenshotPath,
 			},
 		};
 		await this.patchTaskViaApi(task.id, { status: "completing", metadata });
@@ -3645,6 +3643,7 @@ export class Brain {
 		taskId: string,
 		summary: string,
 		artifacts: string[],
+		screenshotPath?: string,
 	): Promise<void> {
 		// Always refresh task cache from API before task operations.
 		await this.loadTasks();
@@ -3699,7 +3698,7 @@ export class Brain {
 			return;
 		}
 
-		await this.initiateTaskValidation(taskId, summary, artifacts, task);
+		await this.initiateTaskValidation(taskId, summary, artifacts, task, screenshotPath);
 		if (workerArmId) {
 			await this.handOffCompletedArm(workerArmId);
 		}
@@ -5472,7 +5471,8 @@ ${bugPayload.sourceTaskId ? `- Related Task: ${bugPayload.sourceTaskId}` : ""}
 4. Propose fix or workaround
 5. Update bug status
 
-Report findings using bug resolution workflow.`;
+Explain whether you reproduced the original failure and what happened. ${SCREENSHOT_INSTRUCTIONS}
+Include screenshot_path with complete_task when available. Report bug status separately.`;
 
 		await this.createTaskViaApi({
 			id: taskId,

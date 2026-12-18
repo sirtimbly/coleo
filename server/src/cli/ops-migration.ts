@@ -153,7 +153,7 @@ async function prepareSnapshot(path: string, output: string): Promise<Inventory>
     // Keep the archive standalone. Remove credentials and process bindings only from the copy.
     db.exec(`PRAGMA secure_delete=ON; BEGIN;
       DELETE FROM config WHERE lower(key) LIKE '%password%' OR lower(key) LIKE '%token%'
-        OR lower(key) LIKE '%secret%' OR lower(key) LIKE '%api_key%' OR key='database_instance_id';
+        OR lower(key) LIKE '%secret%' OR lower(key) LIKE '%api_key%' OR key IN ('database_instance_id','brain_operator_paused','workspace_activity_pause');
       DELETE FROM hosts;
       UPDATE brain_state SET status='stopped', started_at=NULL;
       UPDATE arms SET status='stopped', pid=NULL, port=NULL, agent_id=NULL, host=NULL, session_id=NULL,

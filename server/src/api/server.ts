@@ -14,6 +14,8 @@ import { createHostsRoutes } from "./routes/hosts";
 import { createServiceRoutes } from "./routes/services";
 import { apiKeyMatches, logger, createAuthMiddleware, REEF_PROXY_API_KEY_HEADER } from "./middleware";
 import { formatErrorResponse } from "./middleware/error";
+import { recentRuntimeEvents, recordRuntimeEvent } from "./runtime-log";
+import { hostedBackup } from "./routes/hosted-backup";
 import { createSystemRoutes, createArmsRoutes, createActivityRoutes, createMailRoutes, createBrainRoutes, createConfigRoutes, createOpenCodeRoutes, createGardenRoutes, createProposalsRoutes, createTasksRoutes, createTaskDiscussionsRoutes, createTaskSummariesRoutes, createTaskDiffsRoutes, createAgentsRoutes, createDiscoveriesRoutes, createStatusReportsRoutes, createBugsRoutes, createEscalationRoutes, createEventsRoutes, createSearchRoutes, createStatusHistoryRoutes, createStatusSeriesRoutes, createUploadApiRoutes, createUploadContentRoutes, createOnboardingRoutes, createProjectSetupRoutes, createWorkbenchRoutes, createRunsRoutes } from "./routes";
 import { loadApiConfig, shouldLog, type ApiConfig, type LogLevel } from "./config";
 import { createWebSocketHandlers, getClientCount, getAuthenticatedCount, broadcast, broadcastArmEvent, enableHeartbeat } from "./websocket";
@@ -223,6 +225,20 @@ export function createApp(db: Database, config: ApiConfig, options: CreateAppOpt
   app.route("/uploads", createUploadContentRoutes());
 
   // Mount routes
+  if (process.env.COLEO_TENANT_SLUG) {
+    recordRuntimeEvent(db, { service: "API", event: "started", level: "info" });
+    app.use("/api/*", async (c, next) => {
+      await next();
+      if (c.res.status >= 400 && c.req.path !== "/api/hosted/logs") {
+        recordRuntimeEvent(db, { service: "API", event: "request_failed",
+          level: c.res.status >= 500 ? "error" : "warning", status: c.res.status });
+      } else if (c.req.method === "PATCH" && c.req.path === "/api/brain/state") {
+        recordRuntimeEvent(db, { service: "Brain", event: "state_saved", level: "info" });
+      }
+    });
+    app.get("/api/hosted/logs", (c) => c.json({ entries: recentRuntimeEvents(db) }, 200, { "cache-control": "no-store" }));
+  }
+  app.post("/api/hosted/backup", (c) => hostedBackup(c.req.raw, config.dbPath));
   app.route("/api", createSystemRoutes());
   app.route("/api/brain", createBrainRoutes());
   app.route("/api/arms", createArmsRoutes());
@@ -365,10 +381,12 @@ export async function startServer(configOverrides?: Partial<ApiConfig>): Promise
         token: process.env.COLEO_NATS_TOKEN,
         debug: config.logLevel === "verbose",
         onAgentConnected: (agent) => {
+          recordRuntimeEvent(db, { service: "Arm Host", event: "connected", level: "info" });
           log(`[NATS] Agent connected: ${agent.agentId} (${agent.hostname})`, "normal");
           broadcast("agents", "agent.connected", agent);
         },
         onAgentDisconnected: (agentId) => {
+          recordRuntimeEvent(db, { service: "Arm Host", event: "disconnected", level: "warning" });
           log(`[NATS] Agent disconnected: ${agentId}`, "normal");
           broadcast("agents", "agent.disconnected", { agentId });
         },
