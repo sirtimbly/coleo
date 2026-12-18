@@ -27,8 +27,10 @@ async function run(cmd: string[], cwd = root): Promise<void> {
 }
 async function download(url: string, path: string): Promise<void> {
   console.error(`Downloading ${url.split('/').at(-1)}`);
+  // These GETs write to files, so curl can restart them safely after a connection failure (exit 7).
   await run(['curl', '--proto', '=https', '--proto-redir', '=https', '--fail', '--location',
-    '--silent', '--show-error', '--max-time', '180', '--retry', '2', url, '--output', path]);
+    '--silent', '--show-error', '--connect-timeout', '15', '--max-time', '180',
+    '--retry', '2', '--retry-all-errors', url, '--output', path]);
 }
 async function archive(source: string, filename: string): Promise<void> {
   await run(['uv', 'run', '--no-project', '--python', pins.python, 'python',
