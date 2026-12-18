@@ -300,7 +300,13 @@ export async function installMockApi(page: Page, options: MockApiOptions = {}) {
 			return json(route, { providers: [], connected: [], source: "cache" });
 		}
 		if (path === "/api/arms/templates") return json(route, { templates: [] });
-		if (path === "/api/project-setup") {
+		if (path === "/api/project-setup/documents") {
+			return json(route, { projectTree: [], projectDocuments: [] });
+		}
+		if (path === "/api/project-setup/config") {
+			return json(route, { projectTree: [".coleo/config.toml"] });
+		}
+		if (path === "/api/project-setup/required" || path === "/api/project-setup") {
 			return json(route, { required: false, completed: true });
 		}
 		if (path === "/api/tasks/stats") {

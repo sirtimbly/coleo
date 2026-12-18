@@ -42,9 +42,9 @@ export function SetupWorkspaceToolbar({
   const template = useToolbarTemplate('plan-documents');
   const widgets: ToolbarWidgetRegistry = {
     'plan-documents.file-count': (
-      <h1 className="setup-toolbar-title" title={`${visibleFileCount} files shown`}>Project documents</h1>
+      <h1 className="setup-toolbar-title" title={`${visibleFileCount} files shown`}>{fileScope === 'coleo' ? 'Config' : 'Plan'}</h1>
     ),
-    'plan-documents.scope': (
+    'plan-documents.scope': fileScope === 'coleo' ? null : (
       <select
         aria-label="Files shown"
         value={fileScope}
@@ -55,13 +55,12 @@ export function SetupWorkspaceToolbar({
         disabled={saving || preparing}
         className="setup-scope-select"
       >
-        <option value="plan">Plan</option>
-        <option value="coleo">Coleo directory</option>
-        <option value="all">All files</option>
+        <option value="plan">Plan only</option>
+        <option value="all">Project files</option>
       </select>
     ),
     'plan-documents.help': (
-      <Button isIconOnly size="sm" variant="ghost" aria-label="Show setup help" onPress={onHelp}>
+      <Button isIconOnly size="sm" variant="ghost" aria-label={fileScope === 'coleo' ? 'Show config help' : 'Show plan help'} onPress={onHelp}>
         <CircleHelp className="h-4 w-4" />
       </Button>
     ),

@@ -17,7 +17,7 @@ import {
   WorkbenchSurface,
 } from '@/design-system/WorkbenchSurface';
 import { usePageTitle } from '@/hooks/usePageTitle';
-import { api, type ProjectSetupStatus } from '@/lib';
+import { api, type WorkspaceTextFile } from '@/lib';
 import { ApiRequestError } from '@/lib/workspace-startup';
 import { dismissProjectSetupHelp, hasDismissedProjectSetupHelp, markProjectSetupOpened } from '@/lib/project-setup-visit';
 import { useWorkspaceOpenRoute, useWorkspaceSearchParams } from '@/workspace/route-context';
@@ -51,32 +51,45 @@ function isOpenableFile(path: string): boolean {
   return EDITABLE_FILE.test(path) || TOOLBAR_SNAPSHOT_FILE.test(path);
 }
 
-function editorFromStatus(status: ProjectSetupStatus): EditorState {
-  const selected = status.canonicalPlan
-    ?? status.projectDocuments.find((document) => document.path === status.recommendedPath)
-    ?? status.projectDocuments[0];
-  if (selected) {
-    return {
-      path: selected.path,
-      content: selected.content,
-      expectedHash: selected.contentHash,
-      savedContent: selected.content,
-      readOnly: false,
-    };
-  }
+interface EditorStatus {
+  canonicalPlan: WorkspaceTextFile | null;
+  defaultContent: string;
+  projectTree: string[];
+}
+
+function editorFromFile(file: WorkspaceTextFile): EditorState {
   return {
+    path: file.path,
+    content: file.content,
+    expectedHash: file.contentHash,
+    savedContent: file.content,
+    readOnly: file.readOnly === true,
+  };
+}
+
+function planEditor(status: EditorStatus): EditorState {
+  return status.canonicalPlan ? editorFromFile(status.canonicalPlan) : {
     path: CANONICAL_PLAN_PATH,
     content: status.defaultContent,
     expectedHash: null,
-    savedContent: '',
+    savedContent: status.defaultContent,
     readOnly: false,
   };
+}
+
+function loadMessage(err: unknown, config: boolean): string {
+  const code = err instanceof ApiRequestError ? ` (HTTP ${err.status})` : '';
+  if (err instanceof ApiRequestError && err.status === 503 && !config) {
+    return `The Arm Host couldn’t read .project/plan.md${code}. Check the host connection and retry. Your plan hasn’t changed.`;
+  }
+  if (config) return `Coleo couldn't read its configuration files${code}. Retry when the server is ready.`;
+  return `Coleo couldn't read .project/plan.md${code}. Check that the workspace and Arm Host are running, then try again.`;
 }
 
 function formatLastUpdated(value: string | undefined): string {
   if (!value) return 'Not saved yet';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? 'Update time unknown' : `Updated ${date.toLocaleString()}`;
 }
 
 function decorateSetupPath(path: string): FileTreeRowDecoration | null {
@@ -92,16 +105,35 @@ function decorateSetupPath(path: string): FileTreeRowDecoration | null {
   return null;
 }
 
-export function SetupPage() {
-  usePageTitle('Coleo Observatory - Project Setup');
+export function PlanPage(): React.JSX.Element {
+  return <DocumentEditor config={false} />;
+}
+
+export function ConfigPage(): React.JSX.Element {
+  return <DocumentEditor config />;
+}
+
+// Keep bookmarks and saved workbench panels from before the split usable.
+export function SetupPage(): React.JSX.Element {
+  const [params] = useWorkspaceSearchParams();
+  const path = params.get('file') ?? params.get('path');
+  return path?.startsWith('.coleo/') ? <ConfigPage /> : <PlanPage />;
+}
+
+function DocumentEditor({ config }: { config: boolean }) {
+  usePageTitle(`Coleo Observatory - ${config ? 'Config' : 'Plan'}`);
   const openWorkspaceRoute = useWorkspaceOpenRoute();
   const [searchParams] = useWorkspaceSearchParams();
-  const requestedFile = searchParams.get("file");
+  const requestedFile = searchParams.get('file') ?? searchParams.get('path');
   const openedLinkRef = useRef<string | null>(null);
   const linkAttemptRef = useRef<{ path: string; retry: number } | null>(null);
   const [linkRetry, setLinkRetry] = useState(0);
   const initialLinkedFile = useRef(requestedFile);
-  const [status, setStatus] = useState<ProjectSetupStatus | null>(null);
+  const [status, setStatus] = useState<EditorStatus | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [documents, setDocuments] = useState<Awaited<ReturnType<typeof api.getProjectDocuments>> | null>(null);
+  const [treeFailed, setTreeFailed] = useState(false);
+  const [treeRetry, setTreeRetry] = useState(0);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [loading, setLoading] = useState(true);
   const [editorLoading, setEditorLoading] = useState(false);
@@ -111,8 +143,8 @@ export function SetupPage() {
   const [review, setReview] = useState<{ id?: string; error?: string; issue?: string; open: boolean } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewExpanded, setPreviewExpanded] = useState(false);
-  const [fileScope, setFileScope] = useState<SetupFileScope>('all');
-  const [helpOpen, setHelpOpen] = useState(() => !hasDismissedProjectSetupHelp());
+  const [fileScope, setFileScope] = useState<SetupFileScope>(config ? 'coleo' : 'all');
+  const [helpOpen, setHelpOpen] = useState(() => !config && !hasDismissedProjectSetupHelp());
   const [editorError, setEditorError] = useState<{ message: string; linkedFile: string | null } | null>(null);
   const error = editorError?.message ?? null;
   const setError = useCallback((message: string | null, linkedFile: string | null = null) => {
@@ -122,57 +154,86 @@ export function SetupPage() {
   const [openedModifiedAt, setOpenedModifiedAt] = useState<Map<string, string>>(() => new Map());
   const fileRequestRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await api.getProjectSetupStatus();
-      const nextStatus: ProjectSetupStatus = {
-        ...response,
-        projectDocuments: response.projectDocuments ?? [],
-        projectTree: response.projectTree ?? [],
-      };
-      setStatus(nextStatus);
-      setEditor(editorFromStatus(nextStatus));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to inspect project plans');
-    } finally {
-      setLoading(false);
-    }
-  }, [setError]);
-
   useEffect(() => {
-    markProjectSetupOpened();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        if (config) {
+          const { projectTree } = await api.getConfigPaths(signal);
+          const linked = initialLinkedFile.current;
+          const path = linked && projectTree.includes(linked) && isOpenableFile(linked) ? linked
+            : projectTree.find(file => file === '.coleo/config.toml') ?? projectTree.find(isOpenableFile);
+          if (!path) throw new Error('No configuration files found');
+          const { file } = await api.getProjectSetupFile(path, signal);
+          if (signal.aborted) return;
+          if (path === linked) openedLinkRef.current = path;
+          setStatus({ projectTree, canonicalPlan: null, defaultContent: '' });
+          setEditor(editorFromFile(file));
+          setOpenedModifiedAt(new Map([[file.path, file.modifiedAt]]));
+        } else {
+          const plan = await api.getProjectPlan(signal);
+          if (signal.aborted) return;
+          const nextStatus = { ...plan, projectTree: [CANONICAL_PLAN_PATH] };
+          setStatus(nextStatus);
+          setEditor(planEditor(nextStatus));
+          if (initialLinkedFile.current === CANONICAL_PLAN_PATH) openedLinkRef.current = CANONICAL_PLAN_PATH;
+          markProjectSetupOpened();
+        }
+      } catch (err) {
+        if (!signal.aborted) setError(loadMessage(err, config));
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    };
     void load();
-  }, [load]);
+    return () => controller.abort();
+  }, [config, retry, setError]);
+
+  const readyForTree = !config && !loading && status !== null;
+  // An optional checkout listing must never replace a draft or block the plan editor.
+  useEffect(() => {
+    if (!readyForTree) return;
+    const controller = new AbortController();
+    setTreeFailed(false);
+    void api.getProjectDocuments(controller.signal).then(result => {
+      if (!controller.signal.aborted) setDocuments(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setTreeFailed(true);
+    });
+    return () => controller.abort();
+  }, [readyForTree, treeRetry]);
 
   const dirty = useMemo(() => editor ? editor.content !== editor.savedContent : false, [editor]);
-  const projectTree = status?.projectTree;
+  const projectTree = documents?.projectTree ?? status?.projectTree;
   const editorPath = editor?.path;
   const treePaths = useMemo(() => {
     const paths = projectTree ?? [];
-    if (!editorPath || paths.includes(editorPath)) return paths;
-    return [...paths, editorPath].sort();
-  }, [editorPath, projectTree]);
+    if (config || !editorPath) return paths;
+    return [...new Set([...paths, CANONICAL_PLAN_PATH, editorPath])].sort();
+  }, [config, editorPath, projectTree]);
   const scopedTreePaths = useMemo(
     () => filterSetupFilePaths(treePaths, fileScope, CANONICAL_PLAN_PATH),
     [fileScope, treePaths],
   );
   const modifiedAtByPath = useMemo(() => {
     const map = new Map<string, string>();
-    for (const document of status?.projectDocuments ?? []) map.set(document.path, document.modifiedAt);
+    for (const document of documents?.projectDocuments ?? []) map.set(document.path, document.modifiedAt);
+    if (status?.canonicalPlan) map.set(CANONICAL_PLAN_PATH, status.canonicalPlan.modifiedAt);
     for (const [path, modifiedAt] of openedModifiedAt) map.set(path, modifiedAt);
     return map;
-  }, [status, openedModifiedAt]);
+  }, [status, documents, openedModifiedAt]);
   const recentProjectDocuments = useMemo(
-    () => (status?.projectDocuments ?? []).filter((document) => (
+    () => (documents?.projectDocuments ?? []).filter((document) => (
       document.recentlyChanged && setupPathMatchesScope(document.path, fileScope, CANONICAL_PLAN_PATH)
     )).slice(0, 5),
-    [fileScope, status],
+    [fileScope, documents],
   );
 
   const dismissHelp = () => {
-    dismissProjectSetupHelp();
+    if (!config) dismissProjectSetupHelp();
     setHelpOpen(false);
   };
 
@@ -183,13 +244,7 @@ export function SetupPage() {
       const { file } = await api.getProjectSetupFile(path);
       if (fileRequestRef.current !== requestId) return false;
       setOpenedModifiedAt((current) => new Map(current).set(file.path, file.modifiedAt));
-      setEditor({
-        path: file.path,
-        content: file.content,
-        expectedHash: file.contentHash,
-        savedContent: file.content,
-        readOnly: file.readOnly === true,
-      });
+      setEditor(editorFromFile(file));
       if (linkedFile) openedLinkRef.current = path;
       return true;
     } catch (err) {
@@ -208,7 +263,10 @@ export function SetupPage() {
     // repeatedly fetch or discard edits made while the linked file was unavailable.
     if (linkAttemptRef.current?.path === requestedFile && linkAttemptRef.current.retry === linkRetry) return;
     const initialLink = linkAttemptRef.current === null && requestedFile === initialLinkedFile.current;
-    if (!isOpenableFile(requestedFile)) { setError('This file cannot be edited here.'); return; }
+    if (requestedFile.startsWith('.coleo/') !== config || !isOpenableFile(requestedFile)) {
+      setError('This file cannot be edited here.');
+      return;
+    }
     if (!initialLink && dirty && !window.confirm('Discard your unsaved edits and open the linked file?')) {
       if (linkAttemptRef.current?.path === requestedFile) {
         linkAttemptRef.current = { path: requestedFile, retry: linkRetry };
@@ -216,10 +274,10 @@ export function SetupPage() {
       return;
     }
     linkAttemptRef.current = { path: requestedFile, retry: linkRetry };
-    setFileScope('all');
+    if (!config) setFileScope('all');
     setError(null);
     void loadFileIntoEditor(requestedFile, true);
-  }, [dirty, linkRetry, loadFileIntoEditor, loading, requestedFile, saving, setError, status]);
+  }, [config, dirty, linkRetry, loadFileIntoEditor, loading, requestedFile, saving, setError, status]);
 
   const changeFileScope = (nextScope: SetupFileScope) => {
     if (!editor || !status || nextScope === fileScope || saving) return;
@@ -230,45 +288,21 @@ export function SetupPage() {
       return;
     }
 
-    const targetPath = nextScope === 'plan'
-      ? CANONICAL_PLAN_PATH
-      : nextScope === 'coleo'
-        ? treePaths.find((path) => isOpenableFile(path) && setupPathMatchesScope(path, nextScope, CANONICAL_PLAN_PATH))
-        : editor.path;
-    if (!targetPath) {
-      setFileScope(nextScope);
-      setHint('No editable files are available in the .coleo directory.');
-      return;
-    }
-    if (dirty && !window.confirm('Discard your unsaved edits and change the files shown?')) return;
-
+    if (dirty && !window.confirm('Discard your unsaved edits and open the plan?')) return;
     setFileScope(nextScope);
     setHint(null);
     setError(null);
-    if (targetPath === CANONICAL_PLAN_PATH) {
-      const canonicalPlan = status.canonicalPlan;
-      setEditor(canonicalPlan ? {
-        path: canonicalPlan.path,
-        content: canonicalPlan.content,
-        expectedHash: canonicalPlan.contentHash,
-        savedContent: canonicalPlan.content,
-        readOnly: false,
-      } : {
-        path: CANONICAL_PLAN_PATH,
-        content: status.defaultContent,
-        expectedHash: null,
-        savedContent: '',
-        readOnly: false,
-      });
-      return;
-    }
-    void loadFileIntoEditor(targetPath);
+    setEditor(planEditor(status));
   };
 
   const selectPath = (path: string): boolean => {
     if (!editor || saving) return false;
+    if (path === CANONICAL_PLAN_PATH && !status?.canonicalPlan) {
+      if (editor.path !== path) createPlan();
+      return true;
+    }
     if (!isOpenableFile(path)) {
-      setHint('Markdown, text, TOML, and Jinja files can be edited here. Generated toolbar JSON snapshots can also be opened read-only.');
+      setHint('Choose a Markdown, text, TOML, or Jinja file to edit.');
       return false;
     }
     if (path === editor.path) return true;
@@ -293,16 +327,9 @@ export function SetupPage() {
     if (dirty && !window.confirm('Discard your unsaved edits and start a new plan?')) return;
     fileRequestRef.current += 1;
     setEditorLoading(false);
-    setEditor({
-      path: CANONICAL_PLAN_PATH,
-      content: status.defaultContent,
-      expectedHash: status.canonicalPlan?.contentHash ?? null,
-      savedContent: status.canonicalPlan?.content ?? '',
-      readOnly: false,
-    });
+    setEditor(planEditor(status));
     setHint(null);
     setError(null);
-    setFileScope('plan');
   };
 
   const save = async (): Promise<boolean> => {
@@ -326,23 +353,17 @@ export function SetupPage() {
         expectedHash: response.file.contentHash,
         savedContent: response.file.content,
       } : current);
-      setStatus((current) => {
-        if (!current) return current;
-        const file = response.file;
-        const existingDocument = current.projectDocuments.find((entry) => entry.path === file.path);
-        const projectDocuments = existingDocument
-          ? current.projectDocuments.map((entry) => entry.path === file.path ? { ...file, recentlyChanged: true } : entry)
-          : current.projectDocuments;
-        const projectTree = current.projectTree.includes(file.path)
-          ? current.projectTree
-          : [...current.projectTree, file.path].sort();
-        return {
-          ...current,
-          canonicalPlan: file.path === CANONICAL_PLAN_PATH ? file : current.canonicalPlan,
-          projectDocuments,
-          projectTree,
-        };
-      });
+      if (targetPath === CANONICAL_PLAN_PATH) {
+        setStatus(current => current && { ...current, canonicalPlan: response.file });
+      }
+      if (targetPath.startsWith(`${PLAN_DIRECTORY}/`)) {
+        setDocuments(current => {
+          if (!current) return current;
+          const { path, contentHash, size, modifiedAt } = response.file;
+          const entry = { path, contentHash, size, modifiedAt, recentlyChanged: true };
+          return { ...current, projectDocuments: [entry, ...current.projectDocuments.filter(file => file.path !== path)] };
+        });
+      }
       setOpenedModifiedAt((current) => new Map(current).set(response.file.path, response.file.modifiedAt));
       if (targetPath === CANONICAL_PLAN_PATH) {
         if (response.evaluationId || response.evaluationError) {
@@ -388,8 +409,8 @@ export function SetupPage() {
     return (
       <WorkbenchSurface className="h-full border-0">
         <WorkbenchEmptyState
-          title="Inspecting project documents"
-          description="Loading the canonical plan, templates, and project checkout."
+          title={config ? 'Opening Config' : 'Opening Plan'}
+          description={config ? 'Loading Coleo configuration files…' : 'Reading .project/plan.md…'}
           icon={<LoaderCircle className="h-4 w-4 animate-spin" />}
         />
       </WorkbenchSurface>
@@ -400,10 +421,10 @@ export function SetupPage() {
     return (
       <WorkbenchSurface className="h-full border-0">
         <WorkbenchEmptyState
-          title="Project documents are unavailable"
-          description={error || 'Coleo could not inspect the project checkout.'}
+          title={config ? 'Config is unavailable' : 'Plan is unavailable'}
+          description={error ?? loadMessage(null, config)}
           action={(
-            <button type="button" onClick={() => void load()} className="inline-flex items-center gap-2 font-medium underline">
+            <button type="button" onClick={() => setRetry(value => value + 1)} className="inline-flex items-center gap-2 font-medium underline">
               <RefreshCw className="h-4 w-4" /> Try again
             </button>
           )}
@@ -426,7 +447,7 @@ export function SetupPage() {
         isCanonicalPlan={isCanonicalPlan}
         isMarkdown={isMarkdown}
         readOnly={editor.readOnly}
-        dirty={dirty}
+        dirty={dirty || editor.expectedHash === null}
         saving={saving}
         preparing={preparing}
         previewOpen={previewOpen}
@@ -441,11 +462,9 @@ export function SetupPage() {
         <div className="setup-help-bar" role="status">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
           <p className="min-w-0 flex-1">
-            Use Show to focus the tree on the canonical plan, the <code>.coleo/</code> directory, or all project files. Markdown, text, TOML, and Jinja
-            files open for editing; generated toolbar JSON snapshots open read-only. <span className="text-accent">●</span> marks <code>{PLAN_DIRECTORY}/</code> plan files,{' '}
-            <span className="text-success">●</span> marks <code>{TEMPLATE_DIRECTORY}/</code> Arm templates, and{' '}
-            <span className="text-warning">●</span> marks the rest of <code>.coleo/</code> configuration.
-            Re-draft Plan opens an editable draft. Save &amp; check saves <code>.project/plan.md</code> and requests a Brain review.
+            {config ? <>Edit Coleo settings and templates in <code>.coleo/</code>. Toolbar snapshots are read-only.</>
+              : <>Write your plan in <code>.project/plan.md</code>. Re-draft Plan creates an editable draft.
+                Save &amp; check saves your plan and requests a Brain review.</>}
           </p>
           <button
             type="button"
@@ -463,13 +482,17 @@ export function SetupPage() {
         <SetupFileSidebar paths={scopedTreePaths} selectedPath={editor.path} recentDocuments={recentProjectDocuments}
           expandedPaths={EXPANDED_DIRECTORIES} decoratePath={decorateSetupPath} onSelect={selectPath}
           onSelectRecent={selectDocument} hasPlan={Boolean(status.canonicalPlan)}
-          onCreate={status.canonicalPlan ? () => selectDocument(CANONICAL_PLAN_PATH) : createPlan} busy={saving || preparing} hint={hint} />
+          onCreate={config ? undefined : status.canonicalPlan ? () => selectDocument(CANONICAL_PLAN_PATH) : createPlan} busy={saving || preparing} hint={hint} />
         <section className="setup-file-editor">
+          {treeFailed ? <p role="status" className="border-b border-border px-3 py-2 text-xs">
+            Couldn’t list project files. You can keep editing.{' '}
+            <button type="button" className="underline" onClick={() => setTreeRetry(value => value + 1)}>Retry file list</button>
+          </p> : null}
           <div className="setup-editor-heading">
             <p className="truncate font-mono text-xs" title={editor.path}>{editor.path}</p>
             {isCanonicalPlan && review && <button type="button" className="text-xs underline"
               onClick={() => setReview({ ...review, open: true })}>Last save review</button>}
-            <p className="setup-editor-updated">Updated {formatLastUpdated(modifiedAtByPath.get(editor.path))}</p>
+            <p className="setup-editor-updated">{formatLastUpdated(modifiedAtByPath.get(editor.path))}</p>
           </div>
 
           <div className={`setup-document-panes ${previewOpen && isMarkdown && !previewExpanded ? '' : 'setup-document-panes--single'}`}>
@@ -520,11 +543,10 @@ export function SetupPage() {
         }} />}
       {prepareOpen ? <PrepareTasksModal hasContent={Boolean(editor.content.trim())} running={preparing} error={error} onConfirm={(goal) => void prepare(goal)} onOpenInstructions={(template) => {
         const file = template === 'new-goal' ? 'plan-new-goal-system-prompt.jinja' : `plan-evaluation-${template}-prompt.jinja`;
-        if (selectPath(`.coleo/src/brain/templates/${file}`)) {
-          setFileScope('coleo');
-          setPreviewOpen(false);
-          setPrepareOpen(false);
-        }
+        setPrepareOpen(false);
+        openWorkspaceRoute({
+          pathname: '/config', search: `?file=${encodeURIComponent(`.coleo/src/brain/templates/${file}`)}`, title: 'Config',
+        }, 'tab');
       }} onClose={() => setPrepareOpen(false)} /> : null}
     </div>
   );

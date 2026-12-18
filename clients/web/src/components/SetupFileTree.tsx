@@ -63,6 +63,9 @@ const TRUNCATION_TOLERANCE_CSS = `
 
 export function SetupFileTree({ ariaLabel, paths, selectedPath, onSelect, expandedPaths, decoratePath }: SetupFileTreeProps) {
   const modelRef = useRef<TreeModel | null>(null);
+  // The model retains its selection handler when the checkout listing arrives.
+  const pathsRef = useRef(paths);
+  pathsRef.current = paths;
   const selectedPathRef = useRef(selectedPath);
   const onSelectRef = useRef(onSelect);
   const decoratePathRef = useRef(decoratePath);
@@ -81,7 +84,7 @@ export function SetupFileTree({ ariaLabel, paths, selectedPath, onSelect, expand
     unsafeCSS: TRUNCATION_TOLERANCE_CSS,
     renderRowDecoration: ({ row }) => decoratePathRef.current?.(row.path, row.kind) ?? null,
     onSelectionChange: (selectedPaths) => {
-      const nextPath = [...selectedPaths].reverse().find((path) => paths.includes(path));
+      const nextPath = [...selectedPaths].reverse().find((path) => pathsRef.current.includes(path));
       if (!nextPath || nextPath === selectedPathRef.current) return;
       if (onSelectRef.current(nextPath)) return;
 

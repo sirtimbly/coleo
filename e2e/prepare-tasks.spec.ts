@@ -4,7 +4,7 @@ import { installMockApi } from './support/fixtures';
 test('a new goal opens an unsaved draft and keeps the original revision for Save', async ({ page }) => {
   await installMockApi(page);
   const canonicalPlan = { path: '.project/plan.md', content: '# Portal rollout', contentHash: 'original', size: 16, modifiedAt: new Date().toISOString() };
-  await page.route('**/api/project-setup', route => route.fulfill({ json: {
+  await page.route('**/api/project-setup/plan', route => route.fulfill({ json: {
     required: false, completed: true, canonicalPlan, canonicalTaskCount: 0, taskCount: 0,
     projectDocuments: [canonicalPlan], projectTree: [canonicalPlan.path], candidates: [], defaultContent: '',
   } }));
@@ -40,7 +40,7 @@ for (const accepted of [false, true]) {
   test(`saving shows the Brain's ${accepted ? 'approval' : 'blocker'} in the editor`, async ({ page }) => {
     await installMockApi(page);
     const canonicalPlan = { path: '.project/plan.md', content: '# Plan', contentHash: 'original', size: 6, modifiedAt: new Date().toISOString() };
-    await page.route('**/api/project-setup', route => route.fulfill({ json: {
+    await page.route('**/api/project-setup/plan', route => route.fulfill({ json: {
       required: false, completed: true, canonicalPlan, canonicalTaskCount: 0, taskCount: 0,
       projectDocuments: [canonicalPlan], projectTree: [canonicalPlan.path], candidates: [], defaultContent: '',
     } }));
@@ -110,7 +110,7 @@ for (const unsavedEdits of [false, true]) {
       modifiedAt: new Date().toISOString(),
     };
     const linkedFile = { ...canonicalPlan, path: '.project/decisions/review.md', content: '# Linked decision\n' };
-    await page.route('**/api/project-setup', (route) => route.fulfill({ json: {
+    await page.route('**/api/project-setup/plan', (route) => route.fulfill({ json: {
       required: false, completed: true, canonicalPlan, canonicalTaskCount: 1, taskCount: 0,
       projectDocuments: [canonicalPlan, linkedFile], projectTree: [canonicalPlan.path, linkedFile.path],
       candidates: [], defaultContent: '',
@@ -156,7 +156,7 @@ for (const saveSucceeds of [false, true]) {
       modifiedAt: new Date().toISOString(),
     };
     const linkedFile = { ...canonicalPlan, path: 'linked.md' };
-    await page.route('**/api/project-setup', (route) => route.fulfill({ json: {
+    await page.route('**/api/project-setup/plan', (route) => route.fulfill({ json: {
       required: false, completed: true, canonicalPlan, canonicalTaskCount: 1, taskCount: 0,
       projectDocuments: [canonicalPlan, linkedFile], projectTree: [canonicalPlan.path, linkedFile.path],
       candidates: [], defaultContent: '',
@@ -200,10 +200,13 @@ for (const staleFailure of [false, true]) {
       modifiedAt: new Date().toISOString(),
     };
     const linkedFile = { ...canonicalPlan, path: 'linked.md', content: '# Latest file\n' };
-    await page.route('**/api/project-setup', (route) => route.fulfill({ json: {
+    await page.route('**/api/project-setup/plan', (route) => route.fulfill({ json: {
       required: false, completed: true, canonicalPlan, canonicalTaskCount: 1, taskCount: 0,
       projectDocuments: [canonicalPlan, linkedFile], projectTree: [canonicalPlan.path, linkedFile.path],
       candidates: [], defaultContent: '',
+    } }));
+    await page.route('**/api/project-setup/documents', route => route.fulfill({ json: {
+      projectDocuments: [], projectTree: [canonicalPlan.path, linkedFile.path],
     } }));
     let requests = 0;
     let finishFirst!: () => void;
@@ -245,10 +248,13 @@ for (const openAnotherFile of [false, true]) {
     };
     const linkedFile = { ...canonicalPlan, path: '.project/decisions/review.md' };
     const otherFile = { ...canonicalPlan, path: 'notes.md', content: '# Notes\n' };
-    await page.route('**/api/project-setup', (route) => route.fulfill({ json: {
+    await page.route('**/api/project-setup/plan', (route) => route.fulfill({ json: {
       required: false, completed: true, canonicalPlan, canonicalTaskCount: 1, taskCount: 0,
       projectDocuments: [canonicalPlan, linkedFile, otherFile],
       projectTree: [canonicalPlan.path, linkedFile.path, otherFile.path], candidates: [], defaultContent: '',
+    } }));
+    await page.route('**/api/project-setup/documents', route => route.fulfill({ json: {
+      projectDocuments: [], projectTree: [canonicalPlan.path, linkedFile.path, otherFile.path],
     } }));
     let linkedRequests = 0;
     await page.route('**/api/project-setup/file?*', (route) => {
@@ -289,7 +295,7 @@ test('a cancelled deep link opens after the current document is saved', async ({
     modifiedAt: new Date().toISOString(),
   };
   const linkedFile = { ...canonicalPlan, path: '.project/decisions/review.md', content: '# Linked decision\n' };
-  await page.route('**/api/project-setup', (route) => route.fulfill({ json: {
+  await page.route('**/api/project-setup/plan', (route) => route.fulfill({ json: {
     required: false, completed: true, canonicalPlan, canonicalTaskCount: 1, taskCount: 0,
     projectDocuments: [canonicalPlan, linkedFile], projectTree: [canonicalPlan.path, linkedFile.path],
     candidates: [], defaultContent: '',
@@ -330,7 +336,7 @@ for (const outcome of ['success', 'fallback', 'error'] as const) {
       path: '.project/plan.md', content: '# Plan\n\n## Phase 1: Foundation\n\n### Tasks\n- [ ] Build accounts\n',
       contentHash: 'original', size: 80, modifiedAt: new Date().toISOString(),
     };
-    await page.route('**/api/project-setup', (route) => route.fulfill({ json: {
+    await page.route('**/api/project-setup/plan', (route) => route.fulfill({ json: {
       required: false, completed: true, canonicalPlan, canonicalTaskCount: 1, taskCount: 0,
       projectDocuments: [canonicalPlan], projectTree: ['.project/plan.md'], candidates: [], defaultContent: '',
     } }));
@@ -386,13 +392,15 @@ for (const outcome of ['success', 'fallback', 'error'] as const) {
       if (outcome === 'fallback') await expect(page.getByText(/Draft used local formatting/)).toBeVisible();
       page.once('dialog', d => void d.accept());
     }
+    const templatePath = '.coleo/src/brain/templates/plan-evaluation-system-prompt.jinja';
+    await page.route('**/api/project-setup/config', route => route.fulfill({ json: { projectTree: [templatePath] } }));
     await page.route('**/api/project-setup/file?*', (route) => route.fulfill({ json: {
-      file: { ...canonicalPlan, path: '.coleo/src/brain/templates/plan-evaluation-system-prompt.jinja', content: 'Preserve all requirements while organizing the plan.' },
+      file: { ...canonicalPlan, path: templatePath, content: 'Preserve all requirements while organizing the plan.' },
     } }));
     await page.getByRole('button', { name: 'Re-draft Plan', exact: true }).click();
     await dialog.getByRole('button', { name: 'Draft instructions', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('textbox')).toHaveValue('Preserve all requirements while organizing the plan.');
+    await expect(page.getByRole('textbox', { name: 'Jinja file content' })).toHaveValue('Preserve all requirements while organizing the plan.');
     expect(requests).toBe(1);
   });
 }

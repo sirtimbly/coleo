@@ -59,12 +59,29 @@ export async function parsePlanFile(
   filePath: string,
   workspace?: WorkspaceAccess,
 ): Promise<PlanParseResult> {
-  const errors: string[] = [];
-  const tasks: ParsedTask[] = [];
-  const phases: Set<string> = new Set();
-  
   try {
     const { content } = await readPlanText(filePath, workspace);
+    return parsePlanContent(filePath, content);
+  } catch (err) {
+    return failedPlanParse(filePath, err);
+  }
+}
+
+function failedPlanParse(filePath: string, err: unknown): PlanParseResult {
+  return {
+    tasks: [],
+    phases: [],
+    fileHash: "",
+    lastModified: new Date(),
+    errors: [`Failed to read or parse ${filePath}: ${err}`],
+  };
+}
+
+/** Parse an already loaded revision without another remote workspace read. */
+export function parsePlanContent(filePath: string, content: string): PlanParseResult {
+  const tasks: ParsedTask[] = [];
+  const phases: Set<string> = new Set();
+  try {
     const fileHash = createHash("sha256").update(content).digest("hex");
     const lines = content.split("\n");
     const phaseDescriptions = new Map<string, string>();
@@ -154,17 +171,10 @@ export async function parsePlanFile(
       phases: Array.from(phases),
       fileHash,
       lastModified: new Date(),
-      errors,
+      errors: [],
     };
   } catch (err) {
-    errors.push(`Failed to read or parse ${filePath}: ${err}`);
-    return {
-      tasks: [],
-      phases: [],
-      fileHash: "",
-      lastModified: new Date(),
-      errors,
-    };
+    return failedPlanParse(filePath, err);
   }
 }
 

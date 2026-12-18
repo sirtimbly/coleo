@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdir, rm, unlink, writeFile } from "fs/promises";
 import { join } from "path";
 import { DocWatcher, type DocChangeEvent } from "../watcher";
@@ -9,6 +9,18 @@ describe("DocWatcher workspace polling", () => {
 
 	afterEach(async () => {
 		if (root) await rm(root, { recursive: true, force: true });
+	});
+
+	it("shares a slow poll and retries after a failed scan", async () => {
+		const workspace = new LocalWorkspaceAccess("/tmp");
+		const scan = spyOn(workspace, "scan").mockRejectedValueOnce(new Error("timeout")).mockResolvedValue([]);
+		const watcher = new DocWatcher(workspace.root, workspace);
+		const first = watcher.checkForChanges();
+		expect(watcher.checkForChanges()).toBe(first);
+		await expect(first).rejects.toThrow("timeout");
+		expect(scan).toHaveBeenCalledTimes(1);
+		await watcher.checkForChanges();
+		expect(scan).toHaveBeenCalledTimes(2);
 	});
 
 	it("detects repository documentation changes through WorkspaceAccess", async () => {

@@ -270,8 +270,27 @@ class ApiClient {
     return this.request<ProjectSetupStatus>('/project-setup');
   }
 
-  async getProjectSetupFile(path: string) {
-    return this.request<{ file: WorkspaceTextFile }>(`/project-setup/file?path=${encodeURIComponent(path)}`);
+  async getProjectPlan(signal?: AbortSignal) {
+    return this.request<Pick<ProjectSetupStatus, 'canonicalPlan' | 'defaultContent'>>('/project-setup/plan', { signal });
+  }
+
+  async getPlanRequired() {
+    return this.request<{ required: boolean }>('/project-setup/required');
+  }
+
+  async getProjectDocuments(signal?: AbortSignal) {
+    return this.request<{
+      projectTree: string[];
+      projectDocuments: Omit<ProjectPlanDocument, 'content'>[];
+    }>('/project-setup/documents', { signal });
+  }
+
+  async getConfigPaths(signal?: AbortSignal) {
+    return this.request<{ projectTree: string[] }>('/project-setup/config', { signal });
+  }
+
+  async getProjectSetupFile(path: string, signal?: AbortSignal) {
+    return this.request<{ file: WorkspaceTextFile }>(`/project-setup/file?path=${encodeURIComponent(path)}`, { signal });
   }
 
   async saveProjectSetupFile(data: { path: string; content: string; expectedHash?: string | null; kind: 'plan' | 'template' | 'document' }) {

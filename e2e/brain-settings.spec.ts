@@ -23,11 +23,7 @@ test('Brain responsibility controls persist, explain scope, and open the live te
     await route.fulfill({ json: { brain } });
   });
   await page.route('**/api/config/brain/templates/*', route => route.fulfill({ json: { name: templateName, content, path: filePath } }));
-  await page.route('**/api/project-setup', route => route.fulfill({ json: {
-    required: false, completed: true, taskCount: 1, canonicalPlan: null, canonicalTaskCount: 1,
-    candidates: [], projectDocuments: [], templateFiles: [{ ...file(), format: 'jinja' }], projectTree: [filePath],
-    recommendedPath: '.project/plan.md', defaultContent: '# Plan', defaultTemplateContent: '',
-  } }));
+  await page.route('**/api/project-setup/config', route => route.fulfill({ json: { projectTree: [filePath] } }));
   await page.route('**/api/project-setup/file?*', route => route.fulfill({ json: { file: file() } }));
   await page.route('**/api/project-setup/file', async route => {
     const body = route.request().postDataJSON();
@@ -71,7 +67,7 @@ test('Brain responsibility controls persist, explain scope, and open the live te
   await preview.focus(); await preview.press('Enter');
   const dialog = page.getByRole('dialog', { name: `Template ${templateName}`, exact: true });
   await expect(dialog.getByText(content, { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Edit in Plan & Documents' }).click();
+  await dialog.getByRole('button', { name: 'Edit in Config' }).click();
   const editor = page.getByRole('textbox', { name: 'Jinja file content' });
   await expect(editor).toHaveValue(content);
   await editor.fill('New customized prompt for {{ arm_name }}');

@@ -85,6 +85,9 @@ export async function createWebServer(options: {
       const url = new URL(req.url);
       const isRoute = (prefix: string) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`);
       if (isRoute("/api") || isRoute("/uploads") || isRoute("/ws")) {
+        // Match the API server. Remote workspace operations can take 30 seconds
+        // to return an error, well beyond the web host's default idle timeout.
+        if (isRoute("/api")) server.timeout(req, 255);
         const target = new URL(api);
         target.pathname = `${api.pathname.replace(/\/$/, "")}${url.pathname}`;
         target.search = url.search;

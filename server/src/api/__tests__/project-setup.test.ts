@@ -78,6 +78,7 @@ function createTestDb(): Database {
 describe("project setup routes", () => {
 	let root: string;
 	let db: Database;
+	let workspace: LocalWorkspaceAccess;
 	let app: Hono<{ Variables: { db: Database } }>;
 	let formatterError: string | undefined;
 	let formatterCalls = 0;
@@ -95,8 +96,9 @@ describe("project setup routes", () => {
 			await next();
 		});
 		app.onError((error, c) => formatErrorResponse(c, error));
+		workspace = new LocalWorkspaceAccess(root);
 		app.route("/api/project-setup", createProjectSetupRoutes({
-			workspace: new LocalWorkspaceAccess(root),
+			workspace,
 			coleoDir: join(root, ".coleo"),
 			formatter: async (content) => {
 				formatterCalls += 1;
@@ -260,6 +262,55 @@ describe("project setup routes", () => {
 	afterEach(async () => {
 		db.close();
 		await rm(root, { recursive: true, force: true });
+	});
+
+	it("opens the local configuration without contacting an unavailable checkout", async () => {
+		const read = spyOn(workspace, "readText").mockRejectedValue(new Error("Arm Host unavailable"));
+		const scan = spyOn(workspace, "scan").mockRejectedValue(new Error("scan timed out"));
+		const git = spyOn(workspace, "gitFiles").mockRejectedValue(new Error("git timed out"));
+		await mkdir(join(root, ".coleo"), { recursive: true });
+		await writeFile(join(root, ".coleo/config.toml"), "[brain]");
+
+		const config = await app.request("/api/project-setup/config");
+		expect(config.status).toBe(200);
+		const { projectTree } = await config.json() as { projectTree: string[] };
+		expect(projectTree).toContain(".coleo/config.toml");
+		expect(projectTree.some(path => path.startsWith(".coleo/src/brain/templates/"))).toBe(true);
+		expect(projectTree.every(path => path.startsWith(".coleo/"))).toBe(true);
+		const response = await app.request("/api/project-setup/file?path=.coleo/config.toml");
+		expect(await response.json()).toMatchObject({ file: { content: "[brain]" } });
+		expect(read).not.toHaveBeenCalled();
+		expect(scan).not.toHaveBeenCalled();
+		expect(git).not.toHaveBeenCalled();
+	});
+
+	it("reads only the canonical plan on startup, including a fresh clone with no plan", async () => {
+		const scan = spyOn(workspace, "scan").mockRejectedValue(new Error("scan timed out"));
+		const git = spyOn(workspace, "gitFiles").mockRejectedValue(new Error("git timed out"));
+		const read = spyOn(workspace, "readText");
+		const plan = async () => (await app.request("/api/project-setup/plan")).json();
+		const required = async () => (await app.request("/api/project-setup/required")).json();
+		expect(await plan()).toMatchObject({ canonicalPlan: null, defaultContent: expect.stringContaining("# Project Plan") });
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(await required()).toEqual({ required: true });
+		await mkdir(join(root, ".project"));
+		const content = "# Plan\n## Phase 1: Launch\n### Deliverables\n- [ ] Ship the app\n";
+		await writeFile(join(root, ".project/plan.md"), content);
+		expect(await plan()).toMatchObject({ canonicalPlan: { content } });
+		expect(await required()).toEqual({ required: false });
+		expect(scan).not.toHaveBeenCalled();
+		expect(git).not.toHaveBeenCalled();
+	});
+
+	it("lists project paths and recent metadata without returning document bodies or runtime files", async () => {
+		await mkdir(join(root, ".project"));
+		await writeFile(join(root, ".project/notes.md"), "Notes");
+		spyOn(workspace, "gitFiles").mockResolvedValue(["README.md", ".coleo/config.toml"]);
+		const response = await app.request("/api/project-setup/documents");
+		const body = await response.json() as { projectTree: string[]; projectDocuments: object[] };
+		expect(body.projectTree).toEqual([".project/notes.md", "README.md"]);
+		expect(body.projectDocuments[0]).toMatchObject({ path: ".project/notes.md", recentlyChanged: true });
+		expect(body.projectDocuments[0]).not.toHaveProperty("content");
 	});
 
 	it("reports candidate files for an empty project", async () => {

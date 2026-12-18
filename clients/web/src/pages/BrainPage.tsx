@@ -123,7 +123,7 @@ function PlanningGateAlert({ status, onNavigate }: { status: BrainStatus; onNavi
           {blocked ? <p className="mt-1 text-xs text-muted-foreground">{blocked} waiting for recovery.</p> : null}
         </div>
       </div>
-      <NavigationButton size="sm" onPress={() => onNavigate('/setup', '?file=.project%2Fplan.md')}>
+      <NavigationButton size="sm" onPress={() => onNavigate('/plan', '')}>
         Review plan
       </NavigationButton>
     </div>
@@ -194,7 +194,7 @@ function BrainStatusSection({
               <p className="min-w-0 flex-1 text-sm text-muted-foreground break-words">
                 {status?.plan?.detail || (status?.plan?.status === 'healthy' ? 'Project plan ready' : status?.plan?.status === 'pending' ? 'Project plan not ready' : 'Plan status unavailable')}
               </p>
-              <NavigationButton size="sm" onPress={() => onNavigate('/setup', '?file=.project%2Fplan.md')}>
+              <NavigationButton size="sm" onPress={() => onNavigate('/plan', '')}>
                 Edit plan
               </NavigationButton>
             </div>
