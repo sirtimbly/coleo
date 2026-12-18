@@ -18,6 +18,11 @@ blocker. **Search decisions** matches subjects, task IDs, reasons, and analyzed
 mail context. Filter counts update as you type. Use **Raw messages** to search
 the original conversations.
 
+The colored label identifies the work, such as a bug, task, or discovery.
+The icon beside it shows the action needed. A Brain request can also name
+the arm that validated the work or reviewed the blocker. If Coleo cannot
+match a review to the current request, it leaves the reviewer off the card.
+
 In a wide pane, select a row to read it beside the queue. The previous and next
 buttons follow the filtered list. In a narrow pane, open the row to read and
 respond inline.

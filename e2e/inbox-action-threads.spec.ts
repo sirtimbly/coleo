@@ -135,3 +135,68 @@ test('search, filter and step through decisions without losing a response on res
   await expect(search).toHaveValue('');
   await expect(inbox.getByRole('button', { name: 'All 3' })).toBeVisible();
 });
+
+test('queue cards distinguish the request source, reviewer and type of work', async ({ page }) => {
+  await installMockApi(page);
+  const stamp = '2026-12-10T10:00:00Z';
+  const blocker = { priority: 'high', waitingSince: stamp, version: 'v1', dependents: 0, requestedBy: 'brain' };
+  await page.route('**/api/workbench/inbox/blockers', route => route.fulfill({ json: { blockers: [
+    { ...blocker, kind: 'approval', id: 'investigation', subject: 'Investigate Bug: Missing search field',
+      resource: 'bug', reviewArm: 'Lyra', reason: 'Tests passed' },
+    { ...blocker, kind: 'blocked', id: 'task-b', subject: 'Export reports', resource: 'task',
+      reviewArm: 'Vega', reason: 'Choose format' },
+  ] } }));
+  const source = { mailbox: 'inbox', timestamp: stamp, from: 'Coleo Brain <brain@coleo.local>', unread: true };
+  const thread = { status: 'open', updatedAt: stamp, action: '', context: '', review: false };
+  await page.route('**/api/workbench/inbox/action-threads/snapshot', route => route.fulfill({ json: {
+    status: 'ready', needsReview: [],
+    sources: [
+      { ...source, id: 'finding', subject: 'New finding', messageType: 'discovery', reportedBy: 'Altair' },
+      { ...source, id: 'issue', subject: 'Issue', messageType: 'issues-found', from: 'arm@coleo.local' },
+    ],
+    threads: [
+      { ...thread, id: 'a', title: 'Select a follow-up', sourceIds: ['issue', 'finding'], replySourceId: 'finding' },
+      { ...thread, id: 'b', title: 'Resolve failure', sourceIds: ['issue'] },
+    ],
+  } }));
+  const lookups: string[] = [];
+  page.on('request', request => { if (request.url().includes('/discussions')) lookups.push(request.url()); });
+  await page.goto('/messaging');
+  const inbox = page.getByRole('region', { name: 'Current action threads' });
+  const card = (subject: string) => inbox.getByRole('button', { name: new RegExp(subject) });
+  await expect(card('Missing search field')).toContainText('Bug');
+  await expect(card('Missing search field')).toContainText('Validated by Lyra');
+  await expect(card('Export reports')).toContainText('Reviewed by Vega');
+  await expect(card('Select a follow-up')).toContainText('Discovery');
+  await expect(card('Select a follow-up')).toContainText('Brain');
+  await expect(card('Select a follow-up')).toContainText('Arm · Altair');
+  await expect(card('Resolve failure')).toContainText('Problem');
+  await expect(card('Resolve failure')).toContainText('Arm');
+  await inbox.getByRole('searchbox').fill('lyra');
+  await expect(inbox.getByRole('article')).toHaveCount(1);
+  expect(lookups).toEqual([]);
+});
+
+test('older servers look up only visible cards and ignore unrelated arm comments', async ({ page }) => {
+  await installMockApi(page);
+  const stamp = '2026-12-09T10:00:00Z';
+  const blockers = Array.from({ length: 40 }, (_, index) => ({
+    id: 'task-' + index, priority: 'normal', kind: 'blocked', waitingSince: stamp, version: 'v1', dependents: 0,
+    subject: 'Package ' + index, reason: 'Choose visibility for package ' + index,
+  }));
+  await page.route('**/api/workbench/inbox/blockers', route => route.fulfill({ json: { blockers } }));
+  await page.route('**/api/workbench/inbox/action-threads/snapshot', route => route.fulfill({ json: {
+    status: 'ready', threads: [], sources: [], needsReview: [],
+  } }));
+  const lookups: string[] = [];
+  await page.route('**/api/tasks/*/discussions?*', route => {
+    lookups.push(route.request().url());
+    return route.fulfill({ json: { discussions: [{ authorType: 'arm', authorId: 'Vega', createdAt: stamp,
+      content: 'Blocked-task review from Vega: still blocked.\n\nReason: Choose visibility for package 0\n\nDetails' }] } });
+  });
+  await page.goto('/messaging');
+  const cards = page.getByRole('region', { name: 'Current action threads' }).getByRole('article');
+  await expect(cards.first()).toContainText('Reviewed by Vega');
+  await expect(cards.nth(1)).not.toContainText('Vega');
+  expect(lookups.length).toBeLessThan(blockers.length);
+});

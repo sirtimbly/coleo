@@ -140,7 +140,7 @@ export function InboxActionThreads(): React.JSX.Element {
     {gates.error && <p role="alert" className="decision-notice text-danger">
       Could not check current blockers. {gates.error.message}
     </p>}
-    <InboxDecisionList queue={queue} empty={empty} onSelect={() => edit(false)}
+    <InboxDecisionList queue={queue} sources={sources} empty={empty} onSelect={() => edit(false)}
       renderDetail={row => {
           const first = row.blockers[0];
           const ordered = row.thread?.sourceIds.map(id => sources.get(id)).filter((s): s is InboxActionSource => Boolean(s))

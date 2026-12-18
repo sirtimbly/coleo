@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUp, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CirclePause, GitBranch, Inbox,
-  MailQuestion, Search, X,
+  ArrowUp, Bot, Brain, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CirclePause, GitBranch,
+  Inbox, MailQuestion, OctagonAlert, Search, ShieldCheck, X,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib';
+import { useWorkbenchProfile } from '@/workbench/profile-context';
+import { decisionCard } from './inbox-decision-card';
 
+import type { DecisionCard } from './inbox-decision-card';
+import type { InboxActionSource, InboxBlocker } from '../../../../server/src/workbench/inbox-action-threads';
 import type { ReactNode } from 'react';
 import type { InboxDecision } from '../../../../server/src/workbench/inbox-decision-queue';
 
 const KINDS = {
-  approval: { label: 'Approval requested', icon: CircleCheck, filter: 'approvals' },
-  blocked: { label: 'Blocked work', icon: CirclePause, filter: 'blockers' },
+  approval: { label: 'Approval requested', icon: ShieldCheck, filter: 'approvals' },
+  blocked: { label: 'Blocked work', icon: OctagonAlert, filter: 'blockers' },
   planning: { label: 'Planning blocked', icon: GitBranch, filter: 'blockers' },
   review: { label: 'Check conflicting evidence', icon: MailQuestion, filter: 'mail' },
   decision: { label: 'Decision requested', icon: MailQuestion, filter: 'mail' },
@@ -21,49 +27,97 @@ function decisionKind(row: InboxDecision) {
   return row.blockers[0]?.kind ?? (row.thread?.review ? 'review' : 'decision');
 }
 
-function matches(row: InboxDecision, term: string) {
+function matches(row: InboxDecision, card: DecisionCard, term: string) {
   const contains = (value?: string) => value?.toLowerCase().includes(term);
-  return !term || contains(row.title) || contains(row.thread?.action) || contains(row.thread?.context)
+  return !term || contains(card.label) || contains(card.sender?.label) || contains(card.arm)
+    || contains(KINDS[decisionKind(row)].label) || contains(row.title) || contains(row.thread?.action) || contains(row.thread?.context)
     || row.blockers.some(task => contains(task.id) || contains(task.subject) || contains(task.reason));
 }
 
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-function DecisionMeta({ row, detail = false }: { row: InboxDecision; detail?: boolean }) {
+function DecisionMeta({ row, card }: { row: InboxDecision; card?: DecisionCard }) {
   const kind = decisionKind(row);
-  const { label, icon: Icon } = KINDS[kind];
+  const { label, icon } = KINDS[kind];
+  const Icon = !card && kind === 'approval' ? CircleCheck : !card && kind === 'blocked' ? CirclePause : icon;
   const first = row.blockers[0];
   const priority = first?.priority;
   const since = row.blockers.map(task => task.waitingSince).sort()[0] ?? row.thread?.updatedAt;
   const date = since && new Date(since);
   return <span className="decision-meta" data-kind={kind}>
+    {card && <span className="decision-resource" data-resource={card.resource}>
+      <card.icon size={15} aria-hidden/>{card.label}
+    </span>}
     <span className="decision-kind"><Icon size={15} aria-hidden/>{label}</span>
-    {(priority === 'critical' || priority === 'high') &&
+    {!card && (priority === 'critical' || priority === 'high') &&
       <span className="decision-priority" data-priority={priority}>
-        <ArrowUp size={13} strokeWidth={2.5} aria-hidden/>{priority}{detail && ' priority'}
+        <ArrowUp size={13} strokeWidth={2.5} aria-hidden/>{priority} priority
       </span>}
     {row.blockers.length > 1 && <span>{row.blockers.length} tasks</span>}
     {date && Number.isFinite(date.getTime()) && <time dateTime={since} title={fullDate.format(date)}>
-      {detail ? (first ? 'Waiting since ' : 'Updated ') + fullDate.format(date) : shortDate.format(date)}
+      {card ? shortDate.format(date) : (first ? 'Waiting since ' : 'Updated ') + fullDate.format(date)}
     </time>}
+  </span>;
+}
+
+// Older APIs omitted review attribution. Only check visible cards on those servers,
+// and cache just the matching name, never the discussion bodies.
+function LegacyReviewer({ task }: { task: InboxBlocker }) {
+  const { profileId } = useWorkbenchProfile();
+  const marker = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!marker.current || !('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(marker.current);
+    return () => observer.disconnect();
+  }, []);
+  const approval = task.kind === 'approval';
+  const { data: name } = useQuery({
+    queryKey: ['inbox-reviewer', profileId, task.id, task.version],
+    enabled: visible,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const { discussions } = await api.getTaskDiscussions(encodeURIComponent(task.id), { limit: 4 });
+      if (!Array.isArray(discussions)) return null;
+      const review = discussions.find(comment => comment.authorType === 'arm' && !comment.deleted
+        && comment.createdAt >= task.waitingSince && (approval
+          ? comment.content.startsWith('Task validated and approved by ') && comment.content.endsWith(`\nNotes:\n${task.reason}`)
+          : comment.content.startsWith('Blocked-task review from ') && comment.content.includes(`\nReason: ${task.reason}\n`)));
+      return review?.authorName || review?.authorId || null;
+    },
+  });
+  return <span ref={marker} className="decision-reviewer">
+    {name && <>
+      {!approval && <span className="decision-sender"><Brain size={15} aria-hidden/>Brain</span>}
+      <span className="decision-arm"><Bot size={15} aria-hidden/><span>{approval ? 'Validated' : 'Reviewed'} by {name}</span></span>
+    </>}
   </span>;
 }
 
 interface DecisionListProps {
   queue: InboxDecision[];
+  sources: ReadonlyMap<string, InboxActionSource>;
   empty: string;
   onSelect: () => void;
   renderDetail: (row: InboxDecision) => ReactNode;
   children: ReactNode;
 }
 
-export function InboxDecisionList({ queue, empty, onSelect, renderDetail, children }: DecisionListProps): React.JSX.Element {
+export function InboxDecisionList({ queue, sources, empty, onSelect, renderDetail, children }: DecisionListProps): React.JSX.Element {
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string | null>();
   const term = search.trim().toLowerCase();
-  const matched = queue.filter(row => matches(row, term));
+  const cards = new Map(queue.map(row => [row.id, decisionCard(row, sources)]));
+  const matched = queue.filter(row => matches(row, cards.get(row.id)!, term));
   const counts = { all: matched.length, approvals: 0, blockers: 0, mail: 0 };
   for (const row of matched) counts[KINDS[decisionKind(row)].filter]++;
   const visible = matched.filter(row => filter === 'all' || KINDS[decisionKind(row)].filter === filter);
@@ -124,6 +178,9 @@ export function InboxDecisionList({ queue, empty, onSelect, renderDetail, childr
         {visible.map((row, index) => {
           const expanded = selectedId === row.id;
           const first = row.blockers[0];
+          const card = cards.get(row.id)!;
+          const legacy = row.blockers.length === 1 && first.kind !== 'planning' && first.resource === undefined;
+          const urgent = first?.priority === 'high' || first?.priority === 'critical';
           const catalog = row.title.match(/\s+\[Catalog: ([^\]]+)\]$/);
           const subject = catalog ? row.title.slice(0, catalog.index) : row.title;
           return <article key={row.id} className="decision-item">
@@ -131,14 +188,28 @@ export function InboxDecisionList({ queue, empty, onSelect, renderDetail, childr
               <button type="button" ref={expanded ? current : undefined} className="decision-row"
                 aria-expanded={expanded} onFocus={() => { if (expanded) setSelected(row.id); }}
                 onClick={() => select(expanded ? null : row.id)}>
-                <DecisionMeta row={row}/>
-                <span className="decision-subject">{subject}</span>
+                <DecisionMeta row={row} card={card}/>
+                <span className="decision-subject">
+                  {card.resource === 'bug' ? subject.replace(/^Investigate Bug: /, '') : subject}
+                </span>
+                {(card.sender || card.arm || urgent || legacy) && <span className="decision-origin">
+                  {card.sender && <span className="decision-sender" title={card.sender.label}>
+                    <card.sender.icon size={15} aria-hidden/><span>{card.sender.label}</span>
+                  </span>}
+                  {card.arm && <span className="decision-arm" title={card.arm}>
+                    <Bot size={15} aria-hidden/><span>{card.arm}</span>
+                  </span>}
+                  {legacy && <LegacyReviewer task={first}/>}
+                  {urgent && <span className="decision-priority" data-priority={first.priority}>
+                    <ArrowUp size={13} strokeWidth={2.5} aria-hidden/>{first.priority}
+                  </span>}
+                </span>}
                 <ChevronDown className="decision-caret" size={16} aria-hidden/>
               </button>
             </h2>
             {expanded && <div className="decision-reader" onFocusCapture={() => setSelected(row.id)}>
               <div className="decision-reader-bar">
-                <DecisionMeta row={row} detail/>
+                <DecisionMeta row={row}/>
                 <div className="decision-step">
                   <span>{index + 1} of {visible.length}</span>
                   <button type="button" aria-label="Previous decision" disabled={!index}

@@ -120,7 +120,8 @@
   display: block;
   width: 100%;
   text-align: left;
-  padding: .85rem 1.1rem;
+  padding: .7rem 1.1rem;
+  container-type: inline-size;
   font-size: .9rem;
   line-height: 1.45;
   letter-spacing: 0;
@@ -261,4 +262,61 @@
 
 @media (prefers-reduced-motion: reduce) {
   .decision-inbox * { transition: none; }
+}
+
+/* Resource, action and provenance stay in consistent positions as cards change. */
+.decision-row .decision-meta { gap: .25rem .65rem; font-size: .78rem; }
+.decision-resource {
+  --ink: #286395;
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .16rem .42rem;
+  background: color-mix(in srgb, var(--ink) 10%, var(--surface));
+  color: var(--ink);
+  border-radius: var(--shape-container);
+  font-weight: 600;
+}
+.decision-resource[data-resource=bug] { --ink: #b12651; }
+.decision-resource[data-resource=discovery] { --ink: #875209; }
+.decision-resource[data-resource=plan] { --ink: #6840b3; }
+.decision-resource[data-resource=validation] { --ink: #007067; }
+.decision-resource[data-resource=problem] { --ink: #b43e19; }
+.decision-resource[data-resource=mail] { --ink: var(--subtle); }
+.dark .decision-resource {
+  color: color-mix(in srgb, var(--ink) 47%, white);
+  background: color-mix(in srgb, var(--ink) 28%, var(--surface));
+}
+.decision-row .decision-meta[data-kind=approval] .decision-kind { color: #08735d; }
+.dark .decision-row .decision-meta[data-kind=approval] .decision-kind { color: #6edbbf; }
+.decision-origin {
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+  color: var(--subtle);
+  margin-top: .45rem;
+  font: 500 .78rem/1.35 var(--font-body);
+}
+.decision-sender, .decision-arm {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: .3rem;
+}
+.decision-sender svg, .decision-arm svg { flex-shrink: 0; }
+.decision-sender svg { color: #8652c7; }
+.dark .decision-sender svg { color: #caa1ff; }
+.decision-arm svg { color: var(--blue); }
+.decision-sender > span, .decision-arm > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.decision-origin .decision-priority { margin-left: auto; }
+@container (max-width: 19rem) {
+  .decision-row .decision-origin { gap: .5rem; font-size: .75rem; }
+  .decision-row .decision-meta { gap: .25rem .45rem; font-size: .75rem; }
+}
+.decision-reviewer {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1rem;
+  min-width: 1px;
+  gap: inherit;
 }
