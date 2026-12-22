@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Hono } from "hono";
+import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -64,9 +65,11 @@ async function review(app: Hono): Promise<CatchupJob> {
   const response = await app.request("/inbox/catch-up", { method: "POST" });
   expect(response.status).toBe(202);
   const { job } = await response.json() as { job: CatchupJob };
+  const lockPath = join(catchupDirectory(root), "active.lock");
   for (let attempt = 0; attempt < 100; attempt++) {
     const current = (await readCatchup(root, job.id)).job;
-    if (current.status !== "analyzing") return current;
+    // The worker persists its final status just before releasing the mailbox lock.
+    if (current.status !== "analyzing" && !existsSync(lockPath)) return current;
     await new Promise(resolve => setTimeout(resolve, 5));
   }
   throw new Error("Test catch-up did not finish");

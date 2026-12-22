@@ -8,7 +8,7 @@
  */
 import { Hono, type Context } from "hono";
 import { recordRuntimeEvent } from "../runtime-log";
-import { setWorkspacePause, workspacePause } from "../workspace-pause";
+import { setWorkspacePause, isWorkspacePaused } from "../workspace-pause";
 import { createBrainSwarmRoutes } from "./brain-swarm";
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { HttpError } from "../middleware";
@@ -78,6 +78,13 @@ interface InfrastructureHealthRequestBody {
     optional: boolean;
     error?: string;
   }>;
+}
+
+function schedulingPaused(db: Database): boolean {
+  return Boolean(db.query(`
+    SELECT 1 FROM config WHERE key = 'workspace_activity_pause'
+      OR (key = 'brain_operator_paused' AND value = 'true') LIMIT 1
+  `).get());
 }
 
 function operatorPaused(db: Database): boolean {
@@ -287,7 +294,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
     }
 
     const manualPause = operatorPaused(db);
-    const workspacePaused = workspacePause(db) !== null;
+    const workspacePaused = isWorkspacePaused(db);
     const status: BrainStatus = {
       workspacePaused,
       operatorPaused: manualPause,
@@ -368,7 +375,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
   app.post("/pause", (c) => {
     const db = c.get("db");
 
-    if (workspacePause(db)) throw new HttpError(409, "Resume workspace activity first");
+    if (isWorkspacePaused(db)) throw new HttpError(409, "Resume workspace activity first");
     const currentState = getBrainState(db);
     if (currentState.status !== "running" || operatorPaused(db)) {
       throw HttpError.badRequest("Brain must be running to pause");
@@ -388,7 +395,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
   app.post("/resume", (c) => {
     const db = c.get("db");
 
-    if (workspacePause(db)) throw new HttpError(409, "Resume workspace activity first");
+    if (isWorkspacePaused(db)) throw new HttpError(409, "Resume workspace activity first");
     const currentState = getBrainState(db);
     if (currentState.status === "stopped" || (currentState.status !== "paused" && !operatorPaused(db))) {
       throw HttpError.badRequest("Brain must be paused to resume");
@@ -442,7 +449,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
       throw HttpError.badRequest("config key is required");
     }
 
-    if (key === "brain_operator_paused" && workspacePause(db)) return c.json({ key, value: "true" });
+    if (key === "brain_operator_paused" && schedulingPaused(db)) return c.json({ key, value: "true" });
     const row = db.query("SELECT value FROM config WHERE key = ?").get(key) as { value: string } | null;
     return c.json({
       key,
@@ -1306,7 +1313,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
 		)) {
       broadcast("brain", "brain.model_access_changed", {});
     }
-    return c.json({ result });
+    return c.json({ result, schedulingPaused: schedulingPaused(db) });
   });
 
   app.post("/internal/dependencies/unblock-for-completed", async (c) => {

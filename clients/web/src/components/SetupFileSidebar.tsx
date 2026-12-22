@@ -11,7 +11,7 @@ interface SetupFileSidebarProps {
   decoratePath: (path: string) => FileTreeRowDecoration | null;
   onSelect: (path: string) => boolean;
   onSelectRecent: (path: string) => void;
-  onCreate: () => void;
+  onCreate?: () => void;
   hasPlan: boolean;
   busy: boolean;
   hint: string | null;
@@ -29,7 +29,7 @@ export function SetupFileSidebar({ paths, selectedPath, recentDocuments, expande
   }, [paths, recentDocuments, view, query]);
 
   return <aside className="setup-file-sidebar" aria-label="File browser">
-    <div className="setup-browser-tabs" role="tablist" aria-label="Browse project documents">
+    {onCreate ? <div className="setup-browser-tabs" role="tablist" aria-label="Browse project documents">
       {(['files', 'recent'] as const).map(tab => <button key={tab} type="button" role="tab"
         id={`${id}-${tab}`} aria-controls={`${id}-panel`} aria-selected={view === tab}
         tabIndex={view === tab ? 0 : -1} onClick={() => setView(tab)}
@@ -42,18 +42,18 @@ export function SetupFileSidebar({ paths, selectedPath, recentDocuments, expande
         }}>
         {tab === 'files' ? 'Files' : 'Recently changed'}
       </button>)}
-    </div>
+    </div> : null}
     <div className="setup-file-search">
       <Search size={14} aria-hidden="true" />
       <input type="search" aria-label="Find a file" placeholder="Find a file…" value={query}
         onChange={event => setQuery(event.target.value)} />
       {query ? <button type="button" aria-label="Clear file search" onClick={() => setQuery('')}><X size={14} /></button> : null}
     </div>
-    <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${view}`} className="setup-browser-content">
+    <div id={`${id}-panel`} role={onCreate ? 'tabpanel' : undefined} aria-labelledby={onCreate ? `${id}-${view}` : undefined} className="setup-browser-content">
       {matchingPaths.length === 0 ? <p className="setup-browser-empty">
         {query ? 'No files match your search.' : view === 'recent' ? 'No recently changed documents.' : 'No files in this view.'}
       </p> : view === 'files' && !query.trim() ? <div className="setup-file-tree-container">
-        <SetupFileTree ariaLabel="Project checkout files" paths={matchingPaths} selectedPath={selectedPath}
+        <SetupFileTree ariaLabel={onCreate ? 'Project checkout files' : 'Coleo configuration files'} paths={matchingPaths} selectedPath={selectedPath}
           onSelect={onSelect} expandedPaths={expandedPaths} decoratePath={decoratePath} />
       </div> : <div className="setup-file-results" aria-label={view === 'recent' ? 'Recently changed project documents' : 'Matching files'}>
         {matchingPaths.map(path => <button key={path} type="button" title={path}
@@ -66,9 +66,9 @@ export function SetupFileSidebar({ paths, selectedPath, recentDocuments, expande
     </div>
     {hint ? <p className="setup-browser-hint" role="status">{hint}</p> : null}
     <footer className="setup-browser-footer">
-      <button type="button" onClick={onCreate} disabled={busy || (hasPlan && selectedPath === '.project/plan.md')}>
+      {onCreate ? <button type="button" onClick={onCreate} disabled={busy || selectedPath === '.project/plan.md'}>
         <FilePlus2 size={14} /> {hasPlan ? 'Open project plan' : 'Create plan'}
-      </button>
+      </button> : null}
       <span>{matchingPaths.length.toLocaleString()} files</span>
     </footer>
   </aside>;

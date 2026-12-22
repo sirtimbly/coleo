@@ -86,8 +86,7 @@ coleo-ops init --role local --clients web --workspace "$PWD" --connection expens
 
 **What to look for:** In the browser, open **Tasks**. The Brain reads
 `.project/plan.md` and prepares the queue. Look for work covering both the
-program and the sample. If the queue is empty, open **Config → Open project
-plan**, choose **Save & check**, then **Review task changes** to add any
+program and the sample. If the queue is empty, open **Plan**, choose **Save & check**, then **Review task changes** to add any
 missing tasks. [How planning works](./how-planning-works) explains the review.
 
 ### 4. Start two agents {#start-agents}
@@ -154,7 +153,7 @@ Your plan, files, and workspace state remain on disk.
 | **Setup incomplete** | Run `coleo-ops doctor --wait` in the project directory. Fix the reported issue, then run `coleo-ops init --resume`. |
 | No host in **Spawn Arm** | Run `coleo-client agents`. If the list is empty, [check the host service](./cli#diagnose-a-missing-host). |
 | Model access check failed | Check OpenCode's credentials for the selected model on the Arm Host. The Brain's key doesn't configure OpenCode. |
-| `planning_blocked` | Read the reason in **Config**, update the plan, and choose **Save & check**. [How the planning gate works](./planning-gate). |
+| `planning_blocked` | Read the reason in **Plan**, update the plan, and choose **Save & check**. [How the planning gate works](./planning-gate). |
 
 ## Try your own project
 

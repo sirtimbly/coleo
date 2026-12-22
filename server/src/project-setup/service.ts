@@ -253,12 +253,19 @@ export async function discoverProjectPlans(workspace: WorkspaceAccess): Promise<
 }
 
 /** Lists the bounded, human-facing project documentation workspace for the plan viewer. */
-export async function listProjectPlanDocuments(workspace: WorkspaceAccess): Promise<ProjectPlanDocument[]> {
+export async function listProjectDocumentMetadata(
+	workspace: WorkspaceAccess,
+): Promise<Omit<ProjectPlanDocument, "content">[]> {
 	const metadata = await workspace.scan([
 		".project/*.{md,markdown,txt}",
 		".project/**/*.{md,markdown,txt}",
 	], { maxFiles: 300 });
 	const recentAfter = Date.now() - RECENT_CHANGE_MS;
+	return metadata.map((file) => ({ ...file, recentlyChanged: Date.parse(file.modifiedAt) >= recentAfter }));
+}
+
+export async function listProjectPlanDocuments(workspace: WorkspaceAccess): Promise<ProjectPlanDocument[]> {
+	const metadata = await listProjectDocumentMetadata(workspace);
 	const documents: ProjectPlanDocument[] = [];
 	for (const entry of metadata) {
 		if (entry.size > MAX_CANDIDATE_BYTES) continue;
@@ -266,7 +273,7 @@ export async function listProjectPlanDocuments(workspace: WorkspaceAccess): Prom
 		if (!file) continue;
 		documents.push({
 			...file,
-			recentlyChanged: Date.parse(file.modifiedAt) >= recentAfter,
+			recentlyChanged: entry.recentlyChanged,
 		});
 	}
 	return documents.sort((left, right) => left.path.localeCompare(right.path));

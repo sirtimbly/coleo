@@ -149,9 +149,8 @@ function previewWidget(widgetId: string): ReactNode {
 				size="sm"
 				className="inline-flex items-center"
 			>
-				<ToggleButton id="plan" variant="ghost" className={toggleClass}>Plan</ToggleButton>
-				<ToggleButton id="coleo" variant="ghost" className={toggleClass}>Coleo dir</ToggleButton>
-				<ToggleButton id="all" variant="ghost" className={toggleClass}>All files</ToggleButton>
+				<ToggleButton id="plan" variant="ghost" className={toggleClass}>Plan only</ToggleButton>
+				<ToggleButton id="all" variant="ghost" className={toggleClass}>Project files</ToggleButton>
 			</ToggleButtonGroup>
 		);
 	}

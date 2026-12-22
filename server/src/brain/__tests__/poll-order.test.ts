@@ -11,6 +11,7 @@ describe("Brain poll order", () => {
 		});
 
 		const calls: string[] = [];
+		let schedulingPaused = false;
 		const record = (name: string): void => {
 			calls.push(name);
 		};
@@ -38,6 +39,7 @@ describe("Brain poll order", () => {
 		).checkInfrastructureHealth = async () => {
 			record("checkInfrastructureHealth");
 			return {
+				schedulingPaused,
 				healthy: true,
 				issues: [],
 				canWorkWithArms: true,
@@ -127,15 +129,11 @@ describe("Brain poll order", () => {
 			record("notifyObservatory");
 		};
 
-		(
-			brain as unknown as {
-				healthMonitor: { isMonitoring: () => boolean; start: () => void };
-			}
-		).healthMonitor = {
-			isMonitoring: () => true,
-			start: () => {
-				record("healthMonitor.start");
-			},
+		let monitoring = false;
+		(brain as unknown as Record<string, unknown>).healthMonitor = {
+			isMonitoring: () => monitoring,
+			start: () => { monitoring = true; },
+			stop: () => { monitoring = false; },
 		};
 
 		await brain.poll();
@@ -162,6 +160,37 @@ describe("Brain poll order", () => {
 			"saveState",
 			"notifyObservatory",
 		]);
+		expect(monitoring).toBe(true);
+		schedulingPaused = true;
+		await brain.poll();
+		expect(monitoring).toBe(false);
+		schedulingPaused = false;
+		await brain.poll();
+		expect(monitoring).toBe(true);
+	});
+
+	it("uses scheduling state from the health acknowledgement without a separate config request", async () => {
+		const brain = new Brain({ coleoDir: "/tmp", pollIntervalMs: 1000, verbose: false });
+		const mock = brain as unknown as Record<string, unknown>;
+		const calls: string[] = [];
+		let schedulingPaused = true;
+		mock.apiRequest = async (path: string) => {
+			calls.push(path);
+			if (path === "/api/status") {
+				const ok = { healthy: true };
+				return { infrastructure: { database: ok, nats: ok, maildir: ok } };
+			}
+			return { result: { success: true }, schedulingPaused };
+		};
+		mock.syncPlanTasks = async () => { calls.push("plan"); return false; };
+		mock.saveState = async () => {};
+		mock.notifyObservatory = async () => {};
+		const health = ["/api/status", "/api/brain/internal/infrastructure-health"];
+		await brain.poll();
+		expect(calls.splice(0)).toEqual(health);
+		schedulingPaused = false;
+		await brain.poll();
+		expect(calls).toEqual([...health, "plan"]);
 	});
 
 	it("holds planning until the operator resumes coordination", async () => {

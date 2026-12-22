@@ -10,7 +10,7 @@ test('decision Markdown renders tables and expands without losing source edits',
   });
   const content = '# Package boundaries\n\n| Component | Responsibility |\n| --- | --- |\n| **Server** | API and orchestration |\n| Client | `web` and terminal UI |\n\n## Example\n\n```ts\nconst ready = true;\n```\n\n- [x] Document the decision\n\n[Reference](https://example.com)\n';
   const file = { path: '.project/decisions/0001-package-boundaries.md', content, contentHash: 'original', size: content.length, modifiedAt: '2026-11-08T12:00:00Z' };
-  await page.route('**/api/project-setup', route => route.fulfill({ json: {
+  await page.route('**/api/project-setup/plan', route => route.fulfill({ json: {
     required: false, completed: true, canonicalPlan: null, canonicalTaskCount: 0, taskCount: 0,
     projectDocuments: [file], projectTree: [file.path], candidates: [], defaultContent: '', recommendedPath: file.path,
   } }));

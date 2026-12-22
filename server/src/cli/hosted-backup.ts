@@ -7,5 +7,5 @@ const [runtime, database, stage] = process.argv.slice(2);
 if (!runtime || !database || !stage) throw new Error("Missing hosted backup directories");
 const bundle = join(stage, "bundle");
 await migrateSource({ dir: runtime, dbPath: database }, bundle);
-const info = await packBundle(bundle, join(stage, "archive"));
+const info = await packBundle(bundle, join(stage, "archive"), "zip");
 await Bun.write(join(stage, "checksum"), info.digest);

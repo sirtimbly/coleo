@@ -1,42 +1,29 @@
 import { HttpError } from "./middleware/error";
 import type { Database } from "bun:sqlite";
 
-interface PausedArm {
-  id: string;
-  status: "idle" | "busy" | "running";
+export function isWorkspacePaused(db: Database): boolean {
+  return Boolean(db.query("SELECT 1 FROM config WHERE key='workspace_activity_pause'").get());
 }
 
-interface WorkspacePause {
-  arms: PausedArm[];
-  at: string;
-}
-
-export function workspacePause(db: Database): WorkspacePause | null {
-  const row = db.query<{ value: string }, []>("SELECT value FROM config WHERE key='workspace_activity_pause'").get();
-  return row ? JSON.parse(row.value) as WorkspacePause : null;
-}
-
-// These are scheduling holds. An ongoing harness call can still finish and update its arm.
-// A resume must leave such changes and all pre-existing holds alone.
+// A scheduling hold does not cancel an ongoing harness call. If it changes status,
+// the database clears the hold and the new status wins on resume.
 export function setWorkspacePause(db: Database, paused: boolean): number {
   return db.transaction(() => {
-    const previous = workspacePause(db);
+    if (isWorkspacePaused(db) === paused) {
+      throw new HttpError(409, paused ? "Workspace activity is already paused" : "Workspace activity is not paused");
+    }
     const now = new Date().toISOString();
     if (paused) {
-      if (previous) throw new HttpError(409, "Workspace activity is already paused");
-      const arms = db.query<PausedArm, []>("SELECT id,status FROM arms WHERE status IN ('idle','busy','running')").all();
-      db.run("INSERT INTO config (key,value) VALUES ('workspace_activity_pause',?)", [JSON.stringify({ arms, at: now })]);
-      db.run("UPDATE arms SET status='paused',updated_at=? WHERE status IN ('idle','busy','running')", [now]);
-      return arms.length;
-    }
-    if (!previous) throw new HttpError(409, "Workspace activity is not paused");
-    let changed = 0;
-    const resume = db.query("UPDATE arms SET status=?,updated_at=? WHERE id=? AND status='paused' AND updated_at=?");
-    for (const arm of previous.arms) {
-      if (!["idle", "busy", "running"].includes(arm.status)) throw new HttpError(409, "Invalid previous arm status");
-      changed += resume.run(arm.status, now, arm.id, previous.at).changes;
+      db.run("INSERT INTO config (key,value) VALUES ('workspace_activity_pause',?)", [now]);
+      db.run(`INSERT INTO workspace_paused_arms (arm_id, previous_status)
+        SELECT id, status FROM arms WHERE status IN ('idle','busy','running')`);
+      return db.run(`UPDATE arms SET status='paused', updated_at=?
+        WHERE id IN (SELECT arm_id FROM workspace_paused_arms)`, [now]).changes;
     }
     db.run("DELETE FROM config WHERE key='workspace_activity_pause'");
-    return changed;
+    // Count only resumed arms, excluding the trigger's deletion of each hold.
+    return db.query(`UPDATE arms SET status=hold.previous_status, updated_at=?
+      FROM workspace_paused_arms AS hold WHERE arms.id=hold.arm_id AND arms.status='paused'
+      RETURNING id`).all(now).length;
   })();
 }

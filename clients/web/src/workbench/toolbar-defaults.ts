@@ -9,7 +9,7 @@ export {
 export const TOOLBAR_SCREEN_LABELS: Record<ToolbarScreenId, string> = {
 	inbox: "Inbox",
 	mail: "Mail",
-	"plan-documents": "Plan & Documents",
+	"plan-documents": "Plan & Config",
 	tasks: "Tasks",
 	bugs: "Bugs",
 	arms: "Arms",

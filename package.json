@@ -1,6 +1,6 @@
 {
 	"name": "coleo",
-	"version": "1.0.0",
+	"version": "1.2.0",
 	"description": "AI agent orchestrator using the Octopus Model",
 	"type": "module",
 	"private": false,
@@ -100,6 +100,8 @@
 		"@tailwindcss/vite": "^4.1.18",
 		"@types/bun": "latest",
 		"@types/nunjucks": "^3.2.6",
+		"@types/yauzl": "^3.4.0",
+		"@types/yazl": "^3.3.1",
 		"concurrently": "^9.0.0",
 		"playwright": "^1.58.2",
 		"tailwindcss": "^4.1.18",
@@ -133,6 +135,8 @@
 		"nunjucks": "3.2.4",
 		"smol-toml": "^1.6.0",
 		"wrap-ansi": "10.0.0",
+		"yauzl": "^3.4.0",
+		"yazl": "^3.3.1",
 		"zod": "^4.3.5"
 	},
 	"optionalDependencies": {

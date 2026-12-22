@@ -801,7 +801,7 @@ export class Brain {
 			getActiveArmIds: async () => {
 				const arms = await this.listArmsFromApi(true);
 				return arms
-					.filter((arm) => arm.status !== "stopped" && arm.status !== "error")
+					.filter((arm) => !["stopped", "error", "paused", "planning_blocked"].includes(arm.status))
 					.map((arm) => arm.id);
 			},
 			sendPromptToArm: async (armId, message) => {
@@ -931,16 +931,16 @@ export class Brain {
 		this.state.lastPollAt = new Date().toISOString();
 
 		// Step 0: Infrastructure health check - verify the "body" is healthy before arms
-		const infraHealth = await this.checkInfrastructureHealth();
+		let infraHealth = await this.checkInfrastructureHealth();
 
 		if (!infraHealth.healthy) {
 			// Attempt recovery
 			const recovered = await this.attemptInfrastructureRecovery();
 			if (recovered) {
 				// Re-check after recovery attempt
-				const recheckHealth = await this.checkInfrastructureHealth();
-				if (!recheckHealth.healthy) {
-					await this.notifyInfrastructureIssues(recheckHealth.issues);
+				infraHealth = await this.checkInfrastructureHealth();
+				if (!infraHealth.healthy) {
+					await this.notifyInfrastructureIssues(infraHealth.issues);
 				}
 			} else {
 				await this.notifyInfrastructureIssues(infraHealth.issues);
@@ -965,7 +965,10 @@ export class Brain {
 
 		// Manual pauses survive a restart and are independent of automatic critical-bug holds.
 		// Leave in-memory state alone so resolving a manual pause cannot clear a critical-bug hold.
-		if (await this.getBrainConfigValue("brain_operator_paused") === "true") {
+		// Older APIs do not return scheduling state with their health acknowledgement.
+		const paused = infraHealth.schedulingPaused ?? (await this.getBrainConfigValue("brain_operator_paused") === "true");
+		if (paused) {
+			this.healthMonitor?.stop();
 			await this.saveState();
 			await this.notifyObservatory("paused");
 			return;
@@ -992,6 +995,7 @@ export class Brain {
 		// Step 2.75: Check for resolved bugs and resume blocked tasks
 		await this.checkResolvedBugsAndResumeTasks();
 		if (this.state.status === "paused") {
+			this.healthMonitor?.stop();
 			await this.saveState();
 			await this.notifyObservatory("paused");
 			this.log("Brain work remains paused while a critical bug is unresolved");
@@ -7140,6 +7144,7 @@ Include screenshot_path with complete_task when available. Report bug status sep
 	 * @returns Object with overall health status and details per component
 	 */
 	private async checkInfrastructureHealth(): Promise<{
+		schedulingPaused?: boolean;
 		healthy: boolean;
 		canWorkWithArms: boolean;
 		components: {
@@ -7295,6 +7300,7 @@ Include screenshot_path with complete_task when available. Report bug status sep
 			}
 		}
 
+		let schedulingPaused: boolean | undefined;
 		// Persist infrastructure health to API server (only when API is reachable)
 		if (this.infrastructureHealth.apiServer.healthy) {
 			try {
@@ -7326,11 +7332,13 @@ Include screenshot_path with complete_task when available. Report bug status sep
 			];
 
 				const persistResponse = await this.apiRequest<{
+					schedulingPaused?: boolean;
 					result: { success: boolean; error?: string };
 				}>("/api/brain/internal/infrastructure-health", {
 					method: "POST",
 					body: JSON.stringify({ components }),
 				});
+				if (typeof persistResponse?.schedulingPaused === "boolean") schedulingPaused = persistResponse.schedulingPaused;
 				if (!persistResponse?.result?.success) {
 					this.log(
 						`Failed to persist infrastructure health: ${persistResponse?.result?.error || "API unavailable"}`,
@@ -7343,6 +7351,7 @@ Include screenshot_path with complete_task when available. Report bug status sep
 
 		return {
 			healthy,
+			schedulingPaused,
 			canWorkWithArms,
 			components: this.infrastructureHealth,
 			issues,

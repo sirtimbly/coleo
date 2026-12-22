@@ -15,9 +15,10 @@ to see which work Coleo picked up.
 
 ## Create your first plan
 
-1. Open **Config** in the web client (`/setup`). If `.project/plan.md` is
-   already in the editor, start there. Otherwise choose **Create plan**, or
-   **Open project plan** if one already exists.
+1. Open **Plan** in the web client (`/plan`). Coleo opens `.project/plan.md`
+   or starts an unsaved draft if the file doesn’t exist. You can start writing
+   while the project file list loads. To edit Coleo settings or Brain templates,
+   open **Config** (`/config`).
 2. Choose **Re-draft Plan → Start from a new goal**. In **Current goal**, say
    what you want to deliver and how you’ll know it works. For example:
 

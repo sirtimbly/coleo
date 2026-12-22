@@ -20,6 +20,7 @@ import { getArmClient } from "../arm-client-registry";
 import { generateSystemPrompt } from "../../arm/prompts";
 import { eventStore } from "../../nats/jetstream";
 import { releaseClaimsForArm } from "../claim-cleanup";
+import { isWorkspacePaused } from "../workspace-pause";
 import { stopArm } from "../stop-arm";
 import { refreshOpenCodeProvidersCache } from "./opencode";
 import { getCliEntrypoint } from "../../cli/entrypoint";
@@ -3643,6 +3644,10 @@ export function createArmsRoutes() {
     }
     if (row.planning_blocked) {
       return c.json({ error: `Arm ${id} is waiting for the Brain planning gate.` }, 409);
+    }
+
+    if (row.status === "paused" || isWorkspacePaused(db)) {
+      throw new HttpError(409, "Resume the arm and workspace before sending prompts");
     }
 
     const distributedAgentId = resolveDistributedAgentId(id, row.agent_id, {

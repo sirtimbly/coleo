@@ -32,8 +32,8 @@ export function BrainTemplatePreview({ name }: { name: string }) {
             <h3 className="break-all font-mono text-xs">{name}</h3>
             <Button size="sm" variant="secondary" onPress={() => {
               setOpen(false);
-              openRoute({ pathname: '/setup', search: `?file=${encodeURIComponent(`.coleo/src/brain/templates/${name}`)}`, title: 'Plan & Documents' }, 'tab');
-            }}>Edit in Plan &amp; Documents <ArrowUpRight size={14} /></Button>
+              openRoute({ pathname: '/config', search: `?file=${encodeURIComponent(`.coleo/src/brain/templates/${name}`)}`, title: 'Config' }, 'tab');
+            }}>Edit in Config <ArrowUpRight size={14} /></Button>
           </div>
           <p className="text-xs text-muted-foreground">Current template text. Runtime state fills in placeholders when the Brain uses it.
             {name.startsWith('jev-') ? ' JEV templates reload each evaluation. Keep JSON keys and placeholder names intact.' : ' Edits apply the next time this template is loaded.'}</p>

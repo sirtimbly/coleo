@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html, OrbitControls, Sparkles, Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Water, BED } from './water';
 import { Octopus } from './octopus';
 import { Work, Currents } from './work';
+import { usePandaEasterEgg } from './use-panda-easter-egg';
 import { useWorkMotion } from './use-work-motion';
 import type {
   GardenScene,
@@ -18,6 +19,8 @@ import type {
 } from '@/lib/api';
 
 import type { GardenDisplaySettings, GardenSelection } from './types';
+
+const Diver = lazy(() => import('./panda/diver'));
 
 interface GardenCanvasProps {
   scene: GardenScene;
@@ -333,6 +336,7 @@ function FollowSelection({
 
 function SceneContent({ scene: snapshot, settings, selection, onSelect }: GardenCanvasProps) {
   const controlsRef = useRef<OrbitControlsHandle | null>(null);
+  const showDiver = usePandaEasterEgg();
   const { camera, size } = useThree();
   const [visibleLabelKeys, setVisibleLabelKeys] = useState<string[]>([]);
   const labelUpdateRef = useRef(0);
@@ -602,6 +606,11 @@ function SceneContent({ scene: snapshot, settings, selection, onSelect }: Garden
   return (
     <>
       <Water motion={settings.motion} brightness={settings.brightness} />
+      {showDiver && (
+        <Suspense fallback={null}>
+          <Diver motion={settings.motion} />
+        </Suspense>
+      )}
       <Sparkles count={330} size={2.4} speed={0.1 * settings.motion} scale={[95, 36, 95]} color="#abfaff" />
       <Octopus scene={scene} motion={settings.motion} selection={selection} onSelect={onSelect} />
       <Currents links={links} positions={positions} selection={selection} settings={settings} />
