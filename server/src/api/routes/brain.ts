@@ -8,7 +8,7 @@
  */
 import { Hono, type Context } from "hono";
 import { recordRuntimeEvent } from "../runtime-log";
-import { setWorkspacePause, workspacePause } from "../workspace-pause";
+import { setWorkspacePause, isWorkspacePaused } from "../workspace-pause";
 import { createBrainSwarmRoutes } from "./brain-swarm";
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { HttpError } from "../middleware";
@@ -294,7 +294,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
     }
 
     const manualPause = operatorPaused(db);
-    const workspacePaused = workspacePause(db) !== null;
+    const workspacePaused = isWorkspacePaused(db);
     const status: BrainStatus = {
       workspacePaused,
       operatorPaused: manualPause,
@@ -375,7 +375,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
   app.post("/pause", (c) => {
     const db = c.get("db");
 
-    if (workspacePause(db)) throw new HttpError(409, "Resume workspace activity first");
+    if (isWorkspacePaused(db)) throw new HttpError(409, "Resume workspace activity first");
     const currentState = getBrainState(db);
     if (currentState.status !== "running" || operatorPaused(db)) {
       throw HttpError.badRequest("Brain must be running to pause");
@@ -395,7 +395,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
   app.post("/resume", (c) => {
     const db = c.get("db");
 
-    if (workspacePause(db)) throw new HttpError(409, "Resume workspace activity first");
+    if (isWorkspacePaused(db)) throw new HttpError(409, "Resume workspace activity first");
     const currentState = getBrainState(db);
     if (currentState.status === "stopped" || (currentState.status !== "paused" && !operatorPaused(db))) {
       throw HttpError.badRequest("Brain must be paused to resume");

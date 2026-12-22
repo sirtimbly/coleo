@@ -102,6 +102,7 @@ import { MIGRATION_072_TASK_HANDOFF } from "./migrations/task-handoff";
 import { MIGRATION_074_ARM_LAUNCH_USAGE } from "./migrations/arm-launch-usage";
 import { MIGRATION_075_ARM_SESSION_USAGE } from "./migrations/arm-session-usage";
 import { MIGRATION_077_ARM_LAUNCH_PRICING } from "./migrations/arm-launch-pricing";
+import { MIGRATION_080_WORKSPACE_PAUSE } from "./migrations/workspace-pause";
 import { MIGRATION_078_ARM_MESSAGE_RUN } from "./migrations/arm-message-run";
 import { normalizeArmContextDefaults } from "./migrations/arm-context-defaults";
 import type { Migration } from "./migration-runner";
@@ -195,6 +196,7 @@ export function getMigrations(): Migration[] {
       request_id TEXT NOT NULL, request_hash TEXT NOT NULL, result TEXT NOT NULL,
       PRIMARY KEY(parent_id, request_id)
     );`],
+    ["080_workspace_pause", MIGRATION_080_WORKSPACE_PAUSE],
 	];
   return migrations.map(([name, sql, columns]) => ({
     name, sql, columns,

@@ -6,7 +6,7 @@ import { crc32 } from "node:zlib";
 import { openPromise } from "yauzl";
 import { ZipFile } from "yazl";
 import { Database, initDatabase } from "../db";
-import { assertFreshControl, digest, restoreMigration, ROOTS, verifyBundle } from "./ops-migration";
+import { assertFreshControl, digest, predatesWorkspacePause, restoreMigration, ROOTS, verifyBundle } from "./ops-migration";
 import type { FileHandle } from "node:fs/promises";
 
 // Both the ZIP and legacy transfer formats are bounded, including expanded data.
@@ -178,12 +178,14 @@ export async function unpackBundle(path: string, directory: string, expected?: s
 
 // Direct database opens normally allow local schema extensions. Hosted imports
 // may not add triggers, virtual tables or views. Ordinary legacy tables can
-// have different column order; openDatabase checks their structural compatibility.
+// have different column order; restoreMigration checks their structural compatibility.
 async function checkHostedSchema(directory: string) {
   const expected = await initDatabase(":memory:");
   const incoming = new Database(join(directory, "coleo.db"), { readonly: true });
   try {
     incoming.exec("PRAGMA trusted_schema=OFF");
+    // Match the preceding release's exact trigger set without modifying the incoming archive.
+    if (predatesWorkspacePause(incoming)) expected.exec("DROP TRIGGER clear_workspace_pause");
     const objects = (db: Database) =>
       db
         .query(

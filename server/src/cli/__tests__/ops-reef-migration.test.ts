@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initDatabase, openDatabase } from "../../db";
+import { Database, initDatabase, openDatabase } from "../../db";
+import { getMigrations } from "../../db/migration-catalog";
+import { migrateDatabase } from "../../db/migration-runner";
 import { digest } from "../ops-migration";
-import { unpackBundle } from "../reef-archive";
+import { packBundle, unpackBundle } from "../reef-archive";
 
 // Exercise the same object keys and publication order on both sides of the split runtime.
 const fakeAws = `#!/usr/bin/env bun
@@ -213,6 +215,33 @@ test("device login, direct signed upload and hosted restoration agree on the arc
     const bad = join(root, "bad");
     await writeFile(bad, Buffer.concat([size, header]));
     await expect(unpackBundle(bad, join(root, "invalid"), await digest(bad))).rejects.toThrow("path");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("hosted restore upgrades a pre-pause archive only on the staged copy", async () => {
+  const root = await mkdtemp(join(tmpdir(), "reef-old-"));
+  try {
+    const bundle = join(root, "source");
+    const path = join(bundle, "coleo.db");
+    await mkdir(bundle);
+    const db = new Database(path);
+    migrateDatabase(db, getMigrations().filter((m) => m.name < "080"));
+    db.close();
+    const hash = await digest(path);
+    await writeFile(join(bundle, "manifest.json"), JSON.stringify({
+      schemaVersion: 1, files: { "coleo.db": hash },
+      records: { tasks: 0, bugs: 0, arms: 0, notes: 0, messages: 0 },
+    }));
+    const info = await packBundle(bundle, join(root, "archive"));
+    const proc = Bun.spawn([process.execPath, "--no-env-file", "server/src/cli/reef-archive.ts",
+      root, join(root, "live"), info.digest, "overwrite"], { stderr: "pipe" });
+    expect(await proc.exited, await new Response(proc.stderr).text()).toBe(0);
+    expect(await digest(join(root, "bundle/coleo.db"))).toBe(hash);
+    const restored = openDatabase(join(root, "restored/coleo.db"));
+    expect(restored.query("SELECT * FROM workspace_paused_arms").all()).toEqual([]);
+    restored.close();
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -6,6 +6,7 @@ import {
   detectBrainModelAccessIssue,
   serializeBrainModelAccessIssue,
 } from "../../brain/model-access";
+import { MIGRATION_080_WORKSPACE_PAUSE } from "../../db/migrations/workspace-pause";
 import { formatErrorResponse } from "../middleware/error";
 import { createBrainRoutes } from "../routes/brain";
 
@@ -114,15 +115,21 @@ describe("brain status API", () => {
     expect(await health()).toMatchObject({ schedulingPaused: true });
   });
 
-  it("resumes only unchanged workspace holds and preserves an existing Brain pause", async () => {
-    db.exec(`ALTER TABLE arms ADD COLUMN updated_at TEXT;
-      INSERT INTO arms (id,status) VALUES ('a','idle'),('b','busy'),('c','paused'),('d','stopped');`);
+  it("resumes through telemetry but preserves explicit status writes and pre-existing holds", async () => {
+    db.exec("ALTER TABLE arms ADD COLUMN updated_at TEXT");
+    db.exec(MIGRATION_080_WORKSPACE_PAUSE);
+    db.exec(`INSERT INTO arms (id,status) VALUES ('a','idle'),('b','busy'),('c','paused'),('d','stopped'),('e','busy')`);
     const post = (action: string) => app.request("/api/brain/" + action, {method: "POST"});
     expect((await post("pause")).status).toBe(200);
-    expect(await (await post("workspace/pause")).json()).toMatchObject({paused:true,changedArms:2});
-    db.run("UPDATE arms SET status='stopped' WHERE id='b'");
+    expect(await (await post("workspace/pause")).json()).toMatchObject({paused:true,changedArms:3});
+    db.exec(`UPDATE arms SET updated_at='later' WHERE id='a';
+      UPDATE arms SET status='stopped' WHERE id='b';
+      UPDATE arms SET status='idle' WHERE id='e';
+      UPDATE arms SET status='paused' WHERE id='e';`);
     expect(await (await post("workspace/resume")).json()).toMatchObject({resumed:true,changedArms:1});
-    expect(db.query("SELECT status FROM arms ORDER BY id").values()).toEqual([["idle"],["stopped"],["paused"],["stopped"]]);
+    expect(db.query("SELECT status FROM arms ORDER BY id").values()).toEqual([
+      ["idle"], ["stopped"], ["paused"], ["stopped"], ["paused"],
+    ]);
     expect(await (await app.request("/api/brain/status")).json()).toMatchObject({brain:{operatorPaused:true,workspacePaused:false}});
   });
 
