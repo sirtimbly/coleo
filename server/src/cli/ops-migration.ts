@@ -4,6 +4,8 @@ import { createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { Database, initDatabase, openDatabase } from "../db";
+import { getMigrations } from "../db/migration-catalog";
+import { assertDatabaseCompatible, migrateDatabase } from "../db/migration-runner";
 import { initMaildir } from "../mail/maildir";
 import { resolveApiUrl } from "../network-config";
 import { VERSION } from "../version";
@@ -24,7 +26,7 @@ export const ROOTS = [
 const DB = "coleo.db";
 const MANIFEST = "manifest.json";
 
-interface SourceOptions {
+export interface SourceOptions {
   dir?: string;
   workspace?: string;
   dbPath?: string;
@@ -153,7 +155,7 @@ async function prepareSnapshot(path: string, output: string): Promise<Inventory>
     // Keep the archive standalone. Remove credentials and process bindings only from the copy.
     db.exec(`PRAGMA secure_delete=ON; BEGIN;
       DELETE FROM config WHERE lower(key) LIKE '%password%' OR lower(key) LIKE '%token%'
-        OR lower(key) LIKE '%secret%' OR lower(key) LIKE '%api_key%' OR key='database_instance_id';
+        OR lower(key) LIKE '%secret%' OR lower(key) LIKE '%api_key%' OR key IN ('database_instance_id','brain_operator_paused','workspace_activity_pause');
       DELETE FROM hosts;
       UPDATE brain_state SET status='stopped', started_at=NULL;
       UPDATE arms SET status='stopped', pid=NULL, port=NULL, agent_id=NULL, host=NULL, session_id=NULL,
@@ -304,6 +306,12 @@ function rebaseTaskUploads(db: Database, publicApiUrl: string): void {
   })();
 }
 
+// Older portable backups predate workspace holds. Require the entire preceding
+// schema before applying just this additive migration to the verified copy.
+export function predatesWorkspacePause(db: Database): boolean {
+  return !db.query("SELECT 1 FROM _migrations WHERE name='080_workspace_pause'").get();
+}
+
 export async function restoreMigration(
   bundle: string,
   target: string,
@@ -313,8 +321,16 @@ export async function restoreMigration(
   const runtime = resolve(target);
   return stage(runtime, async (temp) => {
     const manifest = await verifyBundle(bundle, temp);
-    const db = openDatabase(join(temp, DB));
+    const db = new Database(join(temp, DB), { readwrite: true });
     try {
+      db.exec("PRAGMA foreign_keys=ON");
+      const migrations = getMigrations();
+      if (predatesWorkspacePause(db)) {
+        assertDatabaseCompatible(db, migrations.filter((m) => m.name !== "080_workspace_pause"));
+        migrateDatabase(db, migrations);
+      } else {
+        assertDatabaseCompatible(db, migrations);
+      }
       checkDatabase(db);
       const records = inventory(db);
       for (const key of Object.keys(records) as (keyof Inventory)[]) {

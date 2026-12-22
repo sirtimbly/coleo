@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { exportMigration, migrationRoute, withBundle } from "./ops-export";
 import { migrateSource, restoreMigration, verifyBundle } from "./ops-migration";
 import { ask } from "./ops-prompts";
 import { packBundle } from "./reef-archive";
@@ -106,15 +107,10 @@ interface MigrationStatus {
   verified: boolean;
 }
 
-function route(slug: string): string {
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("Expected a workspace slug");
-  return `migrations/${slug}`;
-}
-
 async function stageReef(bundle: string | undefined, options: ReefOptions, signal: AbortSignal) {
   const { bucket, slug, confirmOverwrite } = options;
   const freshOnly = Boolean(options.freshOnly);
-  const base = route(slug);
+  const base = migrationRoute(slug);
   const interactive = !options.json && Boolean(process.stdin.isTTY && process.stderr.isTTY);
   if (freshOnly && confirmOverwrite !== undefined)
     throw new Error("Choose --fresh-only or --confirm-overwrite, not both");
@@ -140,7 +136,7 @@ async function stageReef(bundle: string | undefined, options: ReefOptions, signa
       ));
     if (answer !== slug) throw new Error("Migration cancelled: workspace name did not match. Nothing was uploaded.");
   }
-  if (bucket && bundle) return stageOperator(bundle, bucket, slug, freshOnly, signal);
+  if (bucket && bundle) return withBundle(bundle, (dir) => stageOperator(dir, bucket, slug, freshOnly, signal));
   const temp = await mkdtemp(join(tmpdir(), "coleo-upload-"));
   try {
     if (!bundle) {
@@ -150,7 +146,7 @@ async function stageReef(bundle: string | undefined, options: ReefOptions, signa
       console.error(`Private snapshot for resume: ${bundle}`);
     }
     const path = join(temp, "archive");
-    const info = await packBundle(bundle, path);
+    const info = await withBundle(bundle, (dir) => packBundle(dir, path));
     const payload = { ...info, freshOnly, confirmOverwrite: freshOnly ? undefined : slug };
     const { id, partSize, urls } = await reefRequest<{ id: string; partSize: number; urls: (string | null)[] }>(
       `${base}/start`,
@@ -197,10 +193,10 @@ export function registerMigration(program: Command, signal: AbortSignal): void {
   registerReefAuth(program, signal);
   const migrate = program
     .command("migrate")
-    .description("Move a local installation to a new server or a Reef workspace");
+    .description("Export or restore local and Reef workspaces");
   migrate.hook("preAction", () => {
     if (program.opts().doctor || program.opts().server)
-      throw new Error("Migration uses offline files; omit --doctor and --server");
+      throw new Error("Omit --doctor and --server when migrating");
   });
   function emit(result: object & { next?: string[] }) {
     if (program.opts().json) console.log(JSON.stringify({ schemaVersion: 1, ok: true, ...result }));
@@ -217,9 +213,10 @@ export function registerMigration(program: Command, signal: AbortSignal): void {
       .option("--db-path <path>", "Override the source database path");
     if (operation === "export")
       command
-        .argument("<bundle>", "New private directory outside the repository")
-        .description("Snapshot SQLite and portable runtime files")
-        .action(async (bundle) => emit(await migrateSource(command.optsWithGlobals(), bundle)));
+        .argument("<bundle>", "New .zip file or local bundle directory outside the repository")
+        .option("--slug <slug>", "Download a hosted Reef workspace as a ZIP using your Reef login")
+        .description("Export a private snapshot of SQLite and portable runtime files")
+        .action(async (bundle) => emit(await exportMigration(bundle, command.optsWithGlobals(), signal)));
     else
       command
         .description("Inspect the local source and show cutover steps")
@@ -227,19 +224,19 @@ export function registerMigration(program: Command, signal: AbortSignal): void {
   }
   migrate
     .command("restore <bundle>")
-    .description("Verify and install into a nonexistent --dir before setup")
+    .description("Restore a ZIP or bundle directory into a new --dir")
     .option("--public-api-url <url>", "Destination base URL for uploaded task attachments")
     .action(async (bundle, options) => {
       const target = program.opts().dir;
       if (!target) throw new Error("Specify --dir <new-runtime> for restore");
-      const result = await restoreMigration(bundle, target, undefined, options.publicApiUrl);
+      const result = await withBundle(bundle, (dir) => restoreMigration(dir, target, undefined, options.publicApiUrl));
       emit({ ...result, next: ["Run coleo-ops init with the restored --dir, then doctor --wait."] });
     });
   migrate
     .command("status")
     .requiredOption("--slug <slug>", "Destination workspace slug")
     .action(async ({ slug }) => {
-      const result = await reefRequest<MigrationStatus>(`${route(slug)}/status`, signal, {});
+      const result = await reefRequest<MigrationStatus>(`${migrationRoute(slug)}/status`, signal, {});
       console.log(JSON.stringify(result, null, program.opts().json ? undefined : 2));
     });
   for (const command of ["reef [bundle]", "resume <bundle>"])
@@ -250,7 +247,7 @@ export function registerMigration(program: Command, signal: AbortSignal): void {
       .requiredOption("--slug <slug>", "Destination workspace slug")
       .option("--fresh-only", "Refuse to replace existing workspace progress at startup")
       .option("--confirm-overwrite <slug>", "Confirm replacement by repeating the exact destination slug")
-      .action(async (bundle, _options, command: Command) =>
-        emit(await stageReef(bundle, command.optsWithGlobals<ReefOptions>(), signal)),
-      );
+      .action(async (bundle, _options, command: Command) => {
+        emit(await stageReef(bundle, command.optsWithGlobals<ReefOptions>(), signal));
+      });
 }

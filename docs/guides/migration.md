@@ -36,7 +36,32 @@ are copied separately.
 coleo-ops migrate export "$HOME/coleo-transfer"
 ```
 
-Choose a **new directory outside Git** on a private disk. Allow space for
+For a single file, use a new path ending in `.zip` instead. To export a
+running Reef workspace, pause coordination, drain active arms and stop
+other writers including mail delivery. Sign in as the workspace owner
+and pass the source slug. Hosted export requires a Reef deployment and
+Coleo control image with ZIP support.
+
+```sh
+# Local runtime
+coleo-ops migrate export "$HOME/local.zip"
+
+# Hosted workspace named demo
+coleo-ops auth login
+coleo-ops migrate export "$HOME/demo.zip" --slug demo
+```
+
+The CLI verifies the hosted download checksum before publishing the file.
+Existing files are never replaced. Restore a trusted ZIP directly in Reef
+or use one of these commands. Directory bundles and original `.coleo`
+downloads also work with the CLI.
+
+```sh
+coleo-ops --dir "$HOME/new-coleo" migrate restore "$HOME/demo.zip"
+coleo-ops migrate reef "$HOME/demo.zip" --slug new-demo --fresh-only
+```
+
+Choose a **new path outside Git** on a private disk. Allow space for
 two database copies plus the files. Export upgrades only a temporary copy,
 includes committed WAL changes and writes SHA-256 checksums. The bundle is
 unencrypted: only restore trusted bundles. Custom templates, messages, media
