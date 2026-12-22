@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ZipFile } from "yazl";
 import { initDatabase, openDatabase } from "../../db";
 import { assertFreshControl, restoreMigration } from "../ops-migration";
+import { unpackBundle } from "../reef-archive";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -100,4 +102,41 @@ test("corrupt files and symlinks cannot publish a partial migration", async () =
   await symlink(join(dir, "coleo.db"), join(dir, "templates", "link"));
   expect((await run("export", target)).error).toContain("symlink");
   expect(await readFile(join(dir, "templates", "prompt"), "utf8")).toBe("original");
+});
+
+test("ZIP exports restore from the CLI without overwriting existing files", async () => {
+  const { dir, bundle, target, db, run } = await fixture();
+  db.exec("INSERT INTO tasks(id,subject,description) VALUES ('a','from zip','test')");
+  db.close();
+  await mkdir(join(dir, "uploads"));
+  const bytes = crypto.getRandomValues(new Uint8Array(65536));
+  await writeFile(join(dir, "uploads", "photo.jpg"), Buffer.concat(Array(9).fill(bytes)));
+  const archive = bundle + ".zip";
+  const result = await run("export", archive);
+  expect(result).toMatchObject({ ok: true, bundle: archive, records: { tasks: 1 } });
+  expect((await stat(archive)).mode & 0o777).toBe(0o600);
+  const original = await readFile(archive);
+  expect(original.readUInt32LE()).toBe(0x04034b50);
+  expect((await run("export", archive)).ok).toBe(false);
+  expect(await readFile(archive)).toEqual(original);
+  expect((await run("restore", archive, "--dir", target)).records.tasks).toBe(1);
+  expect(await readFile(join(target, "uploads", "photo.jpg"))).toEqual(await readFile(join(dir, "uploads", "photo.jpg")));
+  await writeFile(archive, original.subarray(0, -10));
+  expect((await run("restore", archive, "--dir", target + "-bad")).ok).toBe(false);
+  expect(await Bun.file(join(target + "-bad", "coleo.db")).exists()).toBe(false);
+});
+
+test("ZIP extraction rejects links, unexpected roots and duplicate files", async () => {
+  const { db, bundle, target } = await fixture();
+  db.close();
+  for (const [i, name] of ["uploads/link", "private/key", "coleo.db"].entries()) {
+    const zip = new ZipFile();
+    zip.addBuffer(Buffer.from("data"), name, { mode: i === 0 ? 0o120777 : 0o100600 });
+    if (i === 2) zip.addBuffer(Buffer.from("duplicate"), name);
+    zip.end();
+    const chunks: Buffer[] = [];
+    for await (const chunk of zip.outputStream) chunks.push(Buffer.from(chunk));
+    await writeFile(bundle, Buffer.concat(chunks));
+    await expect(unpackBundle(bundle, target + i)).rejects.toThrow();
+  }
 });

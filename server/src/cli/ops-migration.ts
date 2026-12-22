@@ -24,7 +24,7 @@ export const ROOTS = [
 const DB = "coleo.db";
 const MANIFEST = "manifest.json";
 
-interface SourceOptions {
+export interface SourceOptions {
   dir?: string;
   workspace?: string;
   dbPath?: string;

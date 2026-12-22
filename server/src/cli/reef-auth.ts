@@ -85,12 +85,12 @@ async function load(signal: AbortSignal, interactive: boolean): Promise<Session>
   }
 }
 
-export async function reefRequest<T>(
+export async function reefResponse(
   route: string,
   signal: AbortSignal,
   body?: object,
   interactive = false,
-): Promise<T> {
+): Promise<Response> {
   const session = await load(signal, interactive);
   const send = (token: string) =>
     fetch(`${REEF}/${route}`, {
@@ -102,6 +102,7 @@ export async function reefRequest<T>(
     });
   let response = await send(session.access_token);
   if (response.status === 401) {
+    await response.body?.cancel();
     const result = await exchange(
       { client_id: session.clientId, grant_type: "refresh_token", refresh_token: session.refresh_token },
       signal,
@@ -113,6 +114,16 @@ export async function reefRequest<T>(
     const data = (await response.json().catch(() => ({}))) as { error?: string };
     throw new Error(data.error || `Reef request failed (HTTP ${response.status})`);
   }
+  return response;
+}
+
+export async function reefRequest<T>(
+  route: string,
+  signal: AbortSignal,
+  body?: object,
+  interactive = false,
+): Promise<T> {
+  const response = await reefResponse(route, signal, body, interactive);
   return (await response.json()) as T;
 }
 

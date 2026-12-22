@@ -49,7 +49,7 @@ export async function hostedBackup(request: Request, database: string): Promise<
     });
     return new Response(stream, {
       headers: {
-        "content-type": "application/octet-stream", "content-length": String(size),
+        "content-type": "application/zip", "content-length": String(size),
         "x-reef-sha256": checksum, "cache-control": "no-store",
       },
     });

@@ -123,7 +123,6 @@ test("device login, direct signed upload and hosted restoration agree on the arc
   const root = await mkdtemp(join(tmpdir(), "reef-device-"));
   try {
     const source = join(root, "source");
-    const bundle = join(root, "exported");
     const db = await initDatabase(join(source, "coleo.db"));
     db.run("INSERT INTO tasks(id,subject,description) VALUES ('a','moved','test')");
     db.close();
@@ -144,6 +143,16 @@ test("device login, direct signed upload and hosted restoration agree on the arc
         if(opts.headers.authorization!=="Bearer secret-token")throw Error("missing login");
         if(path.endsWith("/me"))return Response.json({email:"user@example.org"});
         if(path.endsWith("/status"))return Response.json({state:"idle"});
+        if(path.endsWith("/export") && opts.method==="POST"){
+          const file = Bun.file(process.env.HOME+"/local.zip");
+          const data = new Uint8Array(await file.arrayBuffer());
+          const digest = new Bun.CryptoHasher("sha256").update(data).digest("hex");
+          const stream = new ReadableStream({start(c){
+            c.enqueue(data.slice(0, 37)); c.enqueue(data.slice(37)); c.close();
+          }});
+          return new Response(stream, {headers: {"content-type":"application/zip",
+            "x-reef-sha256":path==="/api/cli/migrations/demo/export" ? digest : "0".repeat(64)}});
+        }
         const body=JSON.parse(opts.body);
         if(body.confirmOverwrite!=="demo")throw Error("not confirmed");
         const id="12345678-1234-1234-1234-123456789abc";
@@ -158,7 +167,7 @@ test("device login, direct signed upload and hosted restoration agree on the arc
     );
     const run = async (...args: string[]) => {
       const proc = Bun.spawn(
-        [process.execPath, "--preload", preload, "server/src/cli/ops.ts", "--json", "--dir", source, ...args],
+        [process.execPath, "--preload", preload, "server/src/cli/ops.ts", "--json", ...args],
         {
           env: { PATH: process.env.PATH, HOME: root },
           stderr: "pipe",
@@ -168,12 +177,22 @@ test("device login, direct signed upload and hosted restoration agree on the arc
       const output = await new Response(proc.stdout).text();
       const error = await new Response(proc.stderr).text();
       expect(output + error).not.toContain("secret-");
-      expect(await proc.exited, output + error).toBe(0);
-      return JSON.parse(output);
+      const result = JSON.parse(output);
+      expect(await proc.exited, output + error).toBe(result.ok === false ? 1 : 0);
+      return result;
     };
     await run("auth", "login");
-    await run("migrate", "export", bundle);
-    expect((await run("migrate", "reef", bundle, "--slug", "demo", "--confirm-overwrite", "demo")).verified).toBe(true);
+    const local = join(root, "local.zip");
+    const hosted = join(root, "hosted.zip");
+    await run("--dir", source, "migrate", "export", local);
+    const downloaded = await run("migrate", "export", hosted, "--slug", "demo");
+    expect(downloaded).toMatchObject({ slug: "demo", digest: await digest(local) });
+    expect(await digest(hosted)).toBe(await digest(local));
+    expect(await run("migrate", "reef", hosted, "--slug", "demo", "--confirm-overwrite", "demo"))
+      .toMatchObject({ verified: true, bundle: hosted });
+    const badZip = join(root, "bad.zip");
+    expect((await run("migrate", "export", badZip, "--slug", "corrupted")).ok).toBe(false);
+    expect(await Bun.file(badZip).exists()).toBe(false);
     await run("auth", "logout");
     const checksum = await readFile(join(root, "digest"), "utf8");
     expect(await digest(join(root, "archive"))).toBe(checksum);

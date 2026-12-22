@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unpackBundle } from "../../cli/reef-archive";
@@ -20,8 +20,10 @@ test("hosted export produces a verified portable archive and omits configured cr
     const response = await hostedBackup(new Request("https://example.org", {
       method: "POST", headers: { "x-reef-export": "1" },
     }), database);
+    expect(response.headers.get("content-type")).toBe("application/zip");
     const archive = join(root, "backup");
     await writeFile(archive, new Uint8Array(await response.arrayBuffer()));
+    expect((await readFile(archive)).readUInt32LE()).toBe(0x04034b50);
     const bundle = join(root, "bundle");
     await unpackBundle(archive, bundle, response.headers.get("x-reef-sha256") ?? "");
     const snapshot = await openDatabase(join(bundle, "coleo.db"));
