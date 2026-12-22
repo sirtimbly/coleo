@@ -664,7 +664,8 @@
 }
 
 @media (max-width: 900px) {
-  .golden-dock-button-label {
+  .golden-dock-button-label,
+  .golden-dock-button--stop [aria-live] {
     display: none;
   }
 
@@ -695,5 +696,30 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 6px;
     padding: 6px 8px;
+  }
+}
+
+@media (max-width: 540px) {
+  .golden-dock-search {
+    min-width: var(--golden-control-height);
+    padding: 0;
+  }
+
+  .golden-dock-search kbd {
+    display: none;
+  }
+
+  .golden-dock-right {
+    gap: 4px;
+  }
+
+  .golden-dock-project {
+    max-width: 15vw;
+  }
+}
+
+@media (max-width: 370px) {
+  .golden-dock-project {
+    display: none;
   }
 }

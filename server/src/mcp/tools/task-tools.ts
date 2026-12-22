@@ -5,8 +5,12 @@
  */
 
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { SCREENSHOT_INSTRUCTIONS } from "../../shared/review-screenshot";
+import { uploadReviewScreenshot } from "./review-screenshot";
 import {
+	API_BASE_URL,
+	API_KEY,
+	PROJECT_ROOT,
 	ARM_ID,
 	sendToBrain,
 	logActivity,
@@ -15,6 +19,38 @@ import {
 	rememberRecentlyCompletedTask,
 	clearRecentCompletedTaskExclusion,
 } from "./utils";
+import type { CompletionReport, ValidationReport } from "../../types/brain-inbox";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+
+const screenshotPath = z.string().optional().describe(SCREENSHOT_INSTRUCTIONS);
+const uploadTarget = { projectRoot: PROJECT_ROOT, apiUrl: API_BASE_URL, apiKey: API_KEY };
+
+async function submitTaskReport(reference: string, report: Required<CompletionReport> | ValidationReport, path?: string) {
+	const resolution = resolveTaskReferenceForTool(reference);
+	if ("error" in resolution) return { content: [{ type: "text" as const, text: resolution.error }] };
+
+	const { taskId, note } = resolution;
+	const screenshotPath = path ? await uploadReviewScreenshot(path, uploadTarget) : undefined;
+	const messageId = await sendToBrain({
+		from: ARM_ID,
+		to: "brain",
+		type: "summary" in report ? "task_complete" : "task_validation",
+		payload: { taskId, ...report, screenshotPath },
+	});
+
+	let result: string;
+	if ("summary" in report) {
+		// Prevent reassignment while the Brain processes the completion.
+		rememberRecentlyCompletedTask(taskId);
+		logActivity(ARM_ID, "complete_task", taskId, { messageId, ...report, artifactCount: report.artifacts.length });
+		result = "marked complete. Summary sent to brain";
+	} else {
+		logActivity(ARM_ID, "validate_task", taskId, { messageId, approved: report.approved });
+		result = `validation submitted: ${report.approved ? "APPROVED" : "REJECTED"}`;
+	}
+	const text = `${note ? note + "\n\n" : ""}Task ${taskId} ${result} (message: ${messageId}).`;
+	return { content: [{ type: "text" as const, text }] };
+}
 
 /**
  * Register task-related tools on the MCP server
@@ -81,58 +117,15 @@ export function registerTaskTools(server: McpServer): void {
 			inputSchema: {
 				task_id: z.string().describe("The ID of the task"),
 				summary: z.string().describe("Tell the operator what changed, where they can see the result, and how it was verified, using the evidence available."),
+				screenshot_path: screenshotPath,
 				artifacts: z
 					.array(z.string())
 					.optional()
 					.describe("Related artifacts (commit hashes, file paths, etc.)"),
 			},
 		},
-		async ({ task_id, summary, artifacts }) => {
-			const resolution = resolveTaskReferenceForTool(task_id);
-			if ("error" in resolution) {
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: resolution.error,
-						},
-					],
-				};
-			}
-			const resolvedTaskId = resolution.taskId;
-			console.error(
-				`[MCP] complete_task called by ${ARM_ID} for task ${resolvedTaskId}`,
-			);
-			const messageId = await sendToBrain({
-				from: ARM_ID,
-				to: "brain",
-				type: "task_complete",
-				payload: {
-					taskId: resolvedTaskId,
-					summary,
-					artifacts: artifacts || [],
-				},
-			});
-			// Guard against queue-processing races: the immediate next briefing should
-			// not return the same task (or its verify follow-up) to this same arm.
-			rememberRecentlyCompletedTask(resolvedTaskId);
-
-			logActivity(ARM_ID, "complete_task", resolvedTaskId, {
-				messageId,
-				summary,
-				artifacts: artifacts || [],
-				artifactCount: (artifacts || []).length,
-			});
-
-			return {
-				content: [
-					{
-						type: "text" as const,
-						text: `${resolution.note ? `${resolution.note}\n\n` : ""}Task ${resolvedTaskId} marked complete. Summary sent to brain (message: ${messageId}).`,
-					},
-				],
-			};
-		},
+		({ task_id, summary, artifacts, screenshot_path }) =>
+			submitTaskReport(task_id, { summary, artifacts: artifacts ?? [] }, screenshot_path),
 	);
 
 	// Submit a status report for a task
@@ -402,54 +395,15 @@ export function registerTaskTools(server: McpServer): void {
 				approved: z
 					.boolean()
 					.describe("Whether the task completion is approved (true) or rejected (false)"),
-				notes: z
-					.string()
-					.describe("Validation notes explaining your decision"),
-				screenshot_path: z
-					.string()
-					.optional()
-					.describe("(optional) Path to screenshot showing the work"),
+				notes: z.string().describe(
+					"Lead with observations and uncertainty. For bugs, say how you tested and whether you reproduced " +
+					"the original failure or only checked a fix. Put technical references last.",
+				),
+				screenshot_path: screenshotPath,
 			},
 		},
-		async ({ task_id, approved, notes, screenshot_path }) => {
-			const resolution = resolveTaskReferenceForTool(task_id);
-			if ("error" in resolution) {
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: resolution.error,
-						},
-					],
-				};
-			}
-			const resolvedTaskId = resolution.taskId;
-			console.error(
-				`[MCP] validate_task called by ${ARM_ID} for task ${resolvedTaskId}`,
-			);
-			const messageId = await sendToBrain({
-				from: ARM_ID,
-				to: "brain",
-				type: "task_validation",
-				payload: {
-					taskId: resolvedTaskId,
-					approved,
-					notes,
-					screenshotPath: screenshot_path,
-				},
-			});
-
-			logActivity(ARM_ID, "validate_task", resolvedTaskId, { messageId, approved });
-
-			return {
-				content: [
-					{
-						type: "text" as const,
-						text: `${resolution.note ? `${resolution.note}\n\n` : ""}Task ${resolvedTaskId} validation submitted: ${approved ? "APPROVED" : "REJECTED"} (message: ${messageId}).`,
-					},
-				],
-			};
-		},
+		({ task_id, approved, notes, screenshot_path }) =>
+			submitTaskReport(task_id, { approved, notes }, screenshot_path),
 	);
 
 	// Get my instructions

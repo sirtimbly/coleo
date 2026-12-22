@@ -83,7 +83,7 @@ export async function prepareActionIndex(root: string, input: ActionIndexDepende
     content: source.hash, facts: factsForMessage(input.facts, source.id),
   })]));
   // Rebuild derived task links from cached judgments when the display projection changes.
-  const revision = actionFingerprint({ fingerprints, generation: input.generation, version: VERSION, projectionVersion: 2,
+  const revision = actionFingerprint({ fingerprints, generation: input.generation, version: VERSION, projectionVersion: 3,
     locations: input.sources.map(({ id, unread, mailbox }) => ({ id, unread, mailbox })) });
   const now = new Date().toISOString();
   if (previous?.view.revision === revision) {
@@ -99,7 +99,11 @@ export async function prepareActionIndex(root: string, input: ActionIndexDepende
     progress: input.progress, includeRead: true,
     prepared: { threads: saved?.catalogue ?? [], canonical: saved?.canonical ?? {}, changedSourceIds },
   });
-  const sources = input.sources.map(({ id, subject, from, timestamp, mailbox, unread }) => ({ id, subject, from, timestamp, mailbox, unread }));
+  const sources = input.sources.map(({ id, subject, from, timestamp, mailbox, unread, headers }) => ({
+    id, subject, from, timestamp, mailbox, unread,
+    messageType: headers?.["x-coleo-type"],
+    reportedBy: headers?.["x-coleo-from"],
+  }));
   const currentIds = new Set(sources.map(source => source.id));
   const previousThreads = new Map(saved?.view.threads.map(thread => [thread.id, thread]));
   const evidenceById = new Map(sources.map(source => [source.id, source]));

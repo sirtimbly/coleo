@@ -1,3 +1,4 @@
+import { SCREENSHOT_INSTRUCTIONS } from "../shared/review-screenshot";
 import type { PlanFormatter } from "../project-setup/service";
 import type { Arm, Task, Discovery, QueueMessage, TaskAttachment } from "../types";
 import type { WorkspaceAccess } from "../workspace";
@@ -264,6 +265,8 @@ export function buildVerificationTaskDescription(
 		`Validate completion for task "${taskSubject}" (${taskId}).`,
 		"",
 		"Review the implementation and artifacts to confirm acceptance criteria.",
+		SCREENSHOT_INSTRUCTIONS,
+		"Call validate_task with your assigned validation task ID, approved, notes, and screenshot_path if available.",
 		"If issues are found, create a follow-up bug/task with concrete repro steps.",
 		"",
 		"Completion summary:",

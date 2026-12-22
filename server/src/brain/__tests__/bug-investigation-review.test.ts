@@ -4,13 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { updateConfig } from "../../config";
 import { Brain } from "../brain";
-import type { Task } from "../../types";
+import type { QueueMessage, Task } from "../../types";
 
 interface ValidationRuntime {
   createBugInvestigationTask(id: string, payload: { title: string; description: string; source: string }): Promise<void>;
   createTaskViaApi(input: Partial<Task>): Promise<Task>;
   getTaskFromApi(id: string): Promise<Task | null>;
   patchTaskViaApi(id: string, patch: Partial<Task>): Promise<Task>;
+  handleArmMessage(message: QueueMessage): Promise<void>;
+  moveTaskToTop(id: string): Promise<boolean>;
+  loadTasks(): Promise<void>;
+  getStatusReportsWithIssues(): Promise<never[]>;
   handleTaskValidation(id: string, arm: string, approved: boolean, notes: string): Promise<void>;
   finalizeTaskCompletion(id: string, summary: string, artifacts: string[]): Promise<void>;
   sendToHuman(message: { subject: string }): Promise<void>;
@@ -78,4 +82,52 @@ test("a bug fix or mismatched bug reference still requires review", async () => 
   await brain.handleTaskValidation(investigation.id, "peer", true, "Reviewed");
   expect(mail).toHaveLength(1);
   expect(finalized).toEqual([]);
+});
+
+test("the Inbox keeps worker and peer screenshots separate from artifact lists and mail", async () => {
+  await updateConfig({ brain: { responsibilityEnabled: { "bug-investigation-review": true } } }, root);
+  expect(investigation.description).toContain(".coleo/run/screenshots");
+  const worker = "/uploads/worker/content?token=abc";
+  const peer = "/uploads/peer/content?token=def";
+  brain.sendToHuman = async message => { expect(JSON.stringify(message)).not.toContain("?token="); };
+  const envelope = { id: "m1", from: "worker", to: "brain", timestamp: new Date() };
+  brain.loadTasks = async () => {};
+  brain.getStatusReportsWithIssues = async () => [];
+  brain.moveTaskToTop = async () => true;
+  brain.createTaskViaApi = async input => {
+    expect(input.description).toContain("validate_task");
+    expect(input.description).toContain("screenshot_path");
+    expect(input.description).not.toContain(worker);
+    return { ...input, id: "validation" } as Task;
+  };
+  await brain.handleArmMessage({ ...envelope, type: "task_complete", payload: {
+    taskId: investigation.id, summary: "The export button disappeared.", artifacts: ["reproduction.txt"], screenshotPath: worker,
+  } });
+  expect(investigation.metadata?.completion).toMatchObject({ screenshotPath: worker });
+  await brain.handleArmMessage({ ...envelope, id: "m2", from: "peer", type: "task_validation", payload: {
+    taskId: investigation.id, approved: true, notes: "Reproduced", screenshotPath: peer,
+  } });
+  expect(investigation.metadata?.humanReview).toMatchObject({
+    status: "pending", validationNotes: "Reproduced", screenshotPath: peer, artifacts: ["reproduction.txt"],
+  });
+  expect(investigation.metadata?.completion).toMatchObject({ screenshotPath: worker });
+});
+
+test("completion without artifacts still queues validation and accepts the legacy screenshot field", async () => {
+  const screenshot = "/uploads/worker/content?token=abc";
+  brain.loadTasks = async () => {};
+  brain.getStatusReportsWithIssues = async () => [];
+  brain.moveTaskToTop = async () => true;
+  let description: string | undefined;
+  brain.createTaskViaApi = async input => {
+    description = input.description;
+    return { ...input, id: "validation" } as Task;
+  };
+  await brain.handleArmMessage({
+    id: "m1", from: "worker", to: "brain", type: "task_complete", timestamp: new Date(),
+    payload: { taskId: investigation.id, summary: "Reproduced", screenshot_path: screenshot },
+  });
+  expect(description).toContain("Artifacts:\n- None");
+  expect(investigation.artifacts).toEqual([]);
+  expect(investigation.metadata?.completion).toMatchObject({ screenshotPath: screenshot });
 });

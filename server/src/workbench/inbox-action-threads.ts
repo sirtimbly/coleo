@@ -16,6 +16,8 @@ export interface InboxActionSource {
   id: string;
   subject: string;
   from: string;
+  messageType?: string;
+  reportedBy?: string;
   timestamp: string;
   mailbox: "inbox" | "sent" | "archive";
   unread: boolean;
@@ -43,4 +45,7 @@ export interface InboxBlocker {
   waitingSince: string;
   version: string;
   dependents: number;
+  resource?: "task" | "bug" | "discovery" | "plan";
+  requestedBy?: "brain" | null;
+  reviewArm?: string | null;
 }

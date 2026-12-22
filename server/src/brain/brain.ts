@@ -1,3 +1,4 @@
+import { SCREENSHOT_INSTRUCTIONS } from "../shared/review-screenshot";
 import { isUpstreamProblem } from "../shared/upstream-problems";
 import { BUILD_COMMIT } from "../version";
 import { subjectToken } from "../nats/subject-token";
@@ -91,6 +92,7 @@ import type {
 	TaskAttachment,
 } from "../types";
 import { isBrainInboxMessageType } from "../types/brain-inbox";
+import type { CompletionReport, TaskEvidence, ValidationReport } from "../types/brain-inbox";
 import { appendTaskAttachmentsToPromptText } from "../lib/prompt-attachments";
 import { generateInitialKeys } from "../lib/fractional-indexing";
 import {
@@ -1822,15 +1824,9 @@ export class Brain {
 
 		switch (message.type) {
 			case "task_complete": {
-				const payload = message.payload as {
-					taskId: string;
-					summary: string;
-					artifacts: string[];
-				};
+				const report = message.payload as CompletionReport & TaskEvidence;
 				await this.completeTask(
-					payload.taskId,
-					payload.summary,
-					payload.artifacts,
+					report.taskId, report.summary, report.artifacts ?? [], report.screenshotPath || report.screenshot_path,
 				);
 				break;
 			}
@@ -2031,38 +2027,11 @@ export class Brain {
 				break;
 			}
 
-			case "task_validation": {
-				// Validator arm reports validation result
-				const payload = message.payload as {
-					taskId: string;
-					approved: boolean;
-					notes: string;
-					screenshot_path?: string;
-				};
-				await this.handleTaskValidation(
-					payload.taskId,
-					message.from,
-					payload.approved,
-					payload.notes,
-					payload.screenshot_path,
-				);
-				break;
-			}
-
+			case "task_validation":
 			case "task_validate": {
-				const payload = message.payload as {
-					taskId: string;
-					approved: boolean;
-					notes: string;
-					screenshotPath?: string;
-					screenshot_path?: string;
-				};
+				const report = message.payload as ValidationReport & TaskEvidence;
 				await this.handleTaskValidation(
-					payload.taskId,
-					message.from,
-					payload.approved,
-					payload.notes,
-					payload.screenshot_path || payload.screenshotPath,
+					report.taskId, message.from, report.approved, report.notes, report.screenshotPath || report.screenshot_path,
 				);
 				break;
 			}
@@ -3261,32 +3230,14 @@ export class Brain {
 		return response?.success === true;
 	}
 
-	/**
-	 * Initiate peer validation for a task completion
-	 * Validation is pull-based: finalize the task and queue a follow-up validation task
-	 */
 	private async initiateTaskValidation(
-		taskId: string,
+		task: Task,
 		summary: string,
 		artifacts: string[],
-		taskContext?: Task,
+		screenshotPath?: string,
 	): Promise<void> {
+		const taskId = task.id;
 		this.log(`Moving task ${taskId} to completing and queuing validation follow-up...`);
-
-		const task = taskContext || (await this.getTaskFromApi(taskId));
-		if (!task) {
-			this.log(`[initiateTaskValidation] Task ${taskId} not found`);
-			return;
-		}
-
-		if (isFollowUpTaskSubject(task.subject)) {
-			this.log(
-				`Skipping validation follow-up generation for follow-up task ${taskId} (${task.subject})`,
-			);
-			await this.finalizeTaskCompletion(taskId, summary, artifacts);
-			return;
-		}
-
 		const workerArmId = task.assignedTo || null;
 		if (workerArmId) {
 			await this.markArmTaskCompletedAndRelease(workerArmId, taskId);
@@ -3301,6 +3252,7 @@ export class Brain {
 				completion: {
 					summary,
 					workerArmId,
+					screenshotPath,
 					reportedAt: new Date().toISOString(),
 				},
 			},
@@ -3389,7 +3341,7 @@ export class Brain {
 			}
 			const requireReview = !investigation || await this.responsibilityEnabled("bug-investigation-review");
 			if (requireReview) {
-				await this.requestHumanTaskApproval(originalTask, notes, originalTask.artifacts || []);
+				await this.requestHumanTaskApproval(originalTask, notes, screenshotPath);
 			} else {
 				await this.finalizeTaskCompletion(originalTaskId, notes, originalTask.artifacts || []);
 			}
@@ -3422,11 +3374,8 @@ export class Brain {
 	}
 
 	/** Put validated work behind an explicit, auditable human approval gate. */
-	private async requestHumanTaskApproval(
-		task: Task,
-		notes: string,
-		artifacts: string[],
-	): Promise<void> {
+	private async requestHumanTaskApproval(task: Task, notes: string, screenshotPath?: string): Promise<void> {
+		const artifacts = task.artifacts ?? [];
 		const metadata = {
 			...(task.metadata || {}),
 			humanReview: {
@@ -3434,6 +3383,7 @@ export class Brain {
 				requestedAt: new Date().toISOString(),
 				artifacts,
 				validationNotes: notes,
+				screenshotPath,
 			},
 		};
 		await this.patchTaskViaApi(task.id, { status: "completing", metadata });
@@ -3657,6 +3607,7 @@ export class Brain {
 		taskId: string,
 		summary: string,
 		artifacts: string[],
+		screenshotPath?: string,
 	): Promise<void> {
 		// Always refresh task cache from API before task operations.
 		await this.loadTasks();
@@ -3711,7 +3662,7 @@ export class Brain {
 			return;
 		}
 
-		await this.initiateTaskValidation(taskId, summary, artifacts, task);
+		await this.initiateTaskValidation(task, summary, artifacts, screenshotPath);
 		if (workerArmId) {
 			await this.handOffCompletedArm(workerArmId);
 		}
@@ -5484,7 +5435,8 @@ ${bugPayload.sourceTaskId ? `- Related Task: ${bugPayload.sourceTaskId}` : ""}
 4. Propose fix or workaround
 5. Update bug status
 
-Report findings using bug resolution workflow.`;
+Explain whether you reproduced the original failure and what happened. ${SCREENSHOT_INSTRUCTIONS}
+Include screenshot_path with complete_task when available. Report bug status separately.`;
 
 		await this.createTaskViaApi({
 			id: taskId,

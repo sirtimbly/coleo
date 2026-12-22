@@ -183,10 +183,21 @@ describe("briefing record identity", () => {
     expect(output).toContain('Task ID: "bug-investigate-1"');
     expect(output).toContain('Verified source bug ID: "bug-source" (current status: resolved)');
     expect(output).toContain("Use complete_task");
+    expect(output).toContain(".coleo/run/screenshots");
+    expect(output).toContain("screenshot_path");
     expect(output).toContain("do not reopen or resolve it merely because the task status changed");
     expect(output).not.toContain('bug_id: "bug-investigate-1"');
     expect(output).not.toContain("bug-followup");
     expect(followup.status).toBe("investigating");
+  });
+
+  it("tells peer reviewers how to attach an Inbox screenshot to the validation verdict", async () => {
+    const validation = { ...task, id: "review-1", subject: "Validate completion: Export", sourceRef: task.id };
+    const output = await briefing([validation], [], validation.id);
+    expect(output).toContain("Use validate_task with this task_id");
+    expect(output).toContain("screenshot_path");
+    expect(output).toContain(".coleo/run/screenshots");
+    expect(output).not.toContain("Use complete_task with this task_id");
   });
 
   it("uses task instructions even for bug-named task-only work", async () => {
