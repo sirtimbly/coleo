@@ -164,6 +164,28 @@ describe("Brain poll order", () => {
 		]);
 	});
 
+	it("holds planning until the operator resumes coordination", async () => {
+		const brain = new Brain({ coleoDir: "/tmp", pollIntervalMs: 1000, verbose: false });
+		const mock = brain as unknown as Record<string, unknown>;
+		const calls: string[] = [];
+		let paused = true;
+		mock.checkInfrastructureHealth = async () => ({
+			healthy: true, components: { apiServer: { healthy: true }, database: { healthy: true } },
+		});
+		mock.apiRequest = async (path: string) => {
+			expect(path).toBe("/api/brain/config/brain_operator_paused");
+			return { value: paused ? "true" : null };
+		};
+		mock.syncPlanTasks = async () => { calls.push("plan"); return false; };
+		mock.saveState = async () => calls.push("save");
+		mock.notifyObservatory = async (event: string) => calls.push(event);
+		await brain.poll();
+		expect(calls).toEqual(["save", "paused"]);
+		paused = false;
+		await brain.poll();
+		expect(calls).toEqual(["save", "paused", "plan", "save", "poll"]);
+	});
+
 	it("pauses message and work processing while the planning gate is blocked", async () => {
 		const brain = new Brain({ coleoDir: "/tmp", pollIntervalMs: 1000, verbose: false });
 		const calls: string[] = [];

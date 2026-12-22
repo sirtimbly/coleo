@@ -962,6 +962,14 @@ export class Brain {
 			return;
 		}
 
+		// Manual pauses survive a restart and are independent of automatic critical-bug holds.
+		// Leave in-memory state alone so resolving a manual pause cannot clear a critical-bug hold.
+		if (await this.getBrainConfigValue("brain_operator_paused") === "true") {
+			await this.saveState();
+			await this.notifyObservatory("paused");
+			return;
+		}
+
 		// Step 1: Validate the complete plan before processing anything that can
 		// create work or notifications. A blocked planning gate pauses the whole
 		// coordinator until a later lightweight poll observes recovery.

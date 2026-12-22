@@ -7,6 +7,8 @@
  * Successful Arm claims also notify live workbench projections immediately.
  */
 import { Hono, type Context } from "hono";
+import { recordRuntimeEvent } from "../runtime-log";
+import { setWorkspacePause, workspacePause } from "../workspace-pause";
 import { createBrainSwarmRoutes } from "./brain-swarm";
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { HttpError } from "../middleware";
@@ -78,7 +80,13 @@ interface InfrastructureHealthRequestBody {
   }>;
 }
 
+function operatorPaused(db: Database): boolean {
+  return Boolean(db.query("SELECT 1 FROM config WHERE key = 'brain_operator_paused' AND value = 'true'").get());
+}
+
 export interface BrainStatus {
+  workspacePaused: boolean;
+  operatorPaused: boolean;
   status: "stopped" | "running" | "paused";
   lastPollAt: string | null;
   pollIntervalMs: number;
@@ -278,8 +286,12 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
       // Older/minimal databases may not have infrastructure health yet.
     }
 
+    const manualPause = operatorPaused(db);
+    const workspacePaused = workspacePause(db) !== null;
     const status: BrainStatus = {
-      status: brainState.status,
+      workspacePaused,
+      operatorPaused: manualPause,
+      status: (manualPause || workspacePaused) && brainState.status === "running" ? "paused" : brainState.status,
       lastPollAt: brainState.lastPollAt || null,
       pollIntervalMs: brainState.pollIntervalMs,
       activeArmsCount: activeArmsCount?.count || 0,
@@ -311,6 +323,8 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
   app.patch("/state", async (c) => {
     const db = c.get("db");
     const body = await c.req.json<Partial<BrainState>>();
+    // An in-flight poll may publish its state after the operator paused coordination.
+    if (body.status === "running" && operatorPaused(db)) body.status = "paused";
     updateBrainState(db, body);
     const state = getBrainState(db);
     return c.json({ state });
@@ -344,19 +358,28 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
     return c.json({ stopped: true, status: "stopped" });
   }));
 
+  app.post("/workspace/:action", (c) => {
+    const action = c.req.param("action");
+    if (action !== "pause" && action !== "resume") throw HttpError.badRequest("Unknown workspace action");
+    const changedArms = setWorkspacePause(c.get("db"), action === "pause");
+    return c.json({ paused: action === "pause", resumed: action === "resume", changedArms });
+  });
+
   app.post("/pause", (c) => {
     const db = c.get("db");
 
+    if (workspacePause(db)) throw new HttpError(409, "Resume workspace activity first");
     const currentState = getBrainState(db);
-    if (currentState.status !== "running") {
+    if (currentState.status !== "running" || operatorPaused(db)) {
       throw HttpError.badRequest("Brain must be running to pause");
     }
 
-    updateBrainState(db, {
-      status: "paused",
-      lastPollAt: new Date().toISOString(),
-    });
+    db.transaction(() => {
+      db.run("INSERT OR REPLACE INTO config (key, value) VALUES ('brain_operator_paused', 'true')");
+      updateBrainState(db, { status: "paused" });
+    })();
 
+    recordRuntimeEvent(db, { service: "Brain", event: "paused", level: "info" });
     broadcastBrainEvent("paused", { status: "paused" });
 
     return c.json({ paused: true, status: "paused" });
@@ -365,16 +388,19 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
   app.post("/resume", (c) => {
     const db = c.get("db");
 
+    if (workspacePause(db)) throw new HttpError(409, "Resume workspace activity first");
     const currentState = getBrainState(db);
-    if (currentState.status !== "paused") {
+    if (currentState.status === "stopped" || (currentState.status !== "paused" && !operatorPaused(db))) {
       throw HttpError.badRequest("Brain must be paused to resume");
     }
 
-    updateBrainState(db, {
-      status: "running",
-      lastPollAt: new Date().toISOString(),
-    });
+    if (!operatorPaused(db)) throw new HttpError(409, "Resolve the Brain's automatic pause before resuming");
+    db.transaction(() => {
+      db.run("DELETE FROM config WHERE key = 'brain_operator_paused'");
+      updateBrainState(db, { status: "running" });
+    })();
 
+    recordRuntimeEvent(db, { service: "Brain", event: "resumed", level: "info" });
     broadcastBrainEvent("resumed", { status: "running" });
 
     return c.json({ resumed: true, status: "running" });
@@ -399,6 +425,12 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
         pollIntervalMs: parseInt(config.brain_poll_interval_ms || "30000", 10),
         maxArms: parseInt(config.brain_max_arms || "8", 10),
         heartbeatTimeoutSeconds: parseInt(config.arm_heartbeat_timeout_seconds || "120", 10),
+        sources: {
+          pollIntervalMs: config.brain_poll_interval_ms ? "workspace" : "default",
+          maxArms: config.brain_max_arms ? "workspace" : "default",
+          heartbeatTimeoutSeconds: config.arm_heartbeat_timeout_seconds ? "workspace" : "default",
+          autoDiscovery: config.task_auto_discover !== undefined ? "workspace" : "default",
+        },
       },
     });
   });
@@ -410,6 +442,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
       throw HttpError.badRequest("config key is required");
     }
 
+    if (key === "brain_operator_paused" && workspacePause(db)) return c.json({ key, value: "true" });
     const row = db.query("SELECT value FROM config WHERE key = ?").get(key) as { value: string } | null;
     return c.json({
       key,
