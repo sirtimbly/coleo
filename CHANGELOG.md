@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 (2026-12-22)
+
+## What's Changed
+* ci(release): retry failed runtime connections during packaging by @sirtimbly in https://github.com/sirtimbly/coleo/pull/143
+
+
+**Full Changelog**: https://github.com/sirtimbly/coleo/compare/coleo-v1.2.0...coleo-v1.2.1
+
 ## 1.2.0 (2026-12-22)
 
 ## What's Changed
