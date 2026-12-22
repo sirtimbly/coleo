@@ -38,7 +38,7 @@ describe("agent provider status API", () => {
               {
                 id: "openai",
                 name: "OpenAI",
-                models: [],
+                models: [{ id: "example", name: "Example", cost: 42 }],
                 connected: true,
                 authMethod: "api-key" as const,
               },
@@ -82,5 +82,13 @@ describe("agent provider status API", () => {
         },
       ],
     });
+
+    const catalog = await app.request("http://coleo.test/api/agents/providers/models");
+    expect(catalog.status).toBe(200);
+    const { hosts } = await catalog.json();
+    expect(hosts[0].supported).toBe(true);
+    expect(hosts[0].configuredProviders).toEqual([{ id: "openai", name: "OpenAI", models: [{ id: "example" }] }]);
+    expect(hosts[1]).toMatchObject({ supported: false, configuredProviders: [] });
+    expect(queriedAgents).toEqual(["reef-1", "reef-1"]);
   });
 });

@@ -102,6 +102,18 @@ describe("brain status API", () => {
     expect(JSON.stringify(response)).not.toContain("private");
   });
 
+  it("includes both scheduling holds in the health acknowledgement", async () => {
+    const health = async () => (await app.request("/api/brain/internal/infrastructure-health", {
+      method: "POST", body: JSON.stringify({ components: [] }),
+    })).json();
+    expect(await health()).toMatchObject({ result: { success: true }, schedulingPaused: false });
+    db.run("INSERT INTO config VALUES ('workspace_activity_pause','{}')");
+    expect(await health()).toMatchObject({ schedulingPaused: true });
+    db.run("DELETE FROM config WHERE key='workspace_activity_pause'");
+    db.run("INSERT INTO config VALUES ('brain_operator_paused','true')");
+    expect(await health()).toMatchObject({ schedulingPaused: true });
+  });
+
   it("resumes only unchanged workspace holds and preserves an existing Brain pause", async () => {
     db.exec(`ALTER TABLE arms ADD COLUMN updated_at TEXT;
       INSERT INTO arms (id,status) VALUES ('a','idle'),('b','busy'),('c','paused'),('d','stopped');`);

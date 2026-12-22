@@ -36,21 +36,25 @@ export function createAgentsRoutes(): Hono<ServerContext> {
   /**
    * GET /api/agents/providers - List configured OpenCode providers on every host.
    */
-  app.get("/providers", async (c) => {
+  app.on("GET", ["/providers", "/providers/models"], async (c) => {
+    // Keep the CLI response unchanged. Reef only needs model IDs, without pricing or credentials.
+    const includeModels = c.req.path.endsWith("/models");
     const armClient = getArmClient();
     if (!armClient) {
       throw new HttpError(503, "NATS/ArmClient not available");
     }
 
     const hosts = await Promise.all(armClient.getAgents().map(async (agent) => {
+      const supported = agent.capabilities.includes("opencode-provider-auth");
       const base = {
+        ...(includeModels ? { supported } : {}),
         agentId: agent.agentId,
         hostname: agent.hostname,
         version: agent.version,
         natsSchemaVersion: agent.natsSchemaVersion,
       };
 
-      if (!agent.capabilities.includes("opencode-provider-auth")) {
+      if (!supported) {
         return {
           ...base,
           configuredProviders: [],
@@ -60,7 +64,8 @@ export function createAgentsRoutes(): Hono<ServerContext> {
       }
 
       try {
-        const response = await armClient.getOpenCodeProviders(agent.agentId);
+        // Return partial results before Reef's 10s request timeout.
+        const response = await armClient.getOpenCodeProviders(agent.agentId, includeModels ? 8000 : undefined);
         if (!response.success || !response.data) {
           return {
             ...base,
@@ -77,7 +82,9 @@ export function createAgentsRoutes(): Hono<ServerContext> {
             .map((provider) => ({
               id: provider.id,
               name: provider.name,
-              authMethod: provider.authMethod,
+              ...(includeModels
+                ? { models: provider.models.map(({ id }) => ({ id })) }
+                : { authMethod: provider.authMethod }),
             })),
           availableProviderCount: response.data.providers.length,
           error: null,

@@ -164,6 +164,30 @@ describe("Brain poll order", () => {
 		]);
 	});
 
+	it("uses scheduling state from the health acknowledgement without a separate config request", async () => {
+		const brain = new Brain({ coleoDir: "/tmp", pollIntervalMs: 1000, verbose: false });
+		const mock = brain as unknown as Record<string, unknown>;
+		const calls: string[] = [];
+		let schedulingPaused = true;
+		mock.apiRequest = async (path: string) => {
+			calls.push(path);
+			if (path === "/api/status") {
+				const ok = { healthy: true };
+				return { infrastructure: { database: ok, nats: ok, maildir: ok } };
+			}
+			return { result: { success: true }, schedulingPaused };
+		};
+		mock.syncPlanTasks = async () => { calls.push("plan"); return false; };
+		mock.saveState = async () => {};
+		mock.notifyObservatory = async () => {};
+		const health = ["/api/status", "/api/brain/internal/infrastructure-health"];
+		await brain.poll();
+		expect(calls.splice(0)).toEqual(health);
+		schedulingPaused = false;
+		await brain.poll();
+		expect(calls).toEqual([...health, "plan"]);
+	});
+
 	it("holds planning until the operator resumes coordination", async () => {
 		const brain = new Brain({ coleoDir: "/tmp", pollIntervalMs: 1000, verbose: false });
 		const mock = brain as unknown as Record<string, unknown>;

@@ -80,6 +80,13 @@ interface InfrastructureHealthRequestBody {
   }>;
 }
 
+function schedulingPaused(db: Database): boolean {
+  return Boolean(db.query(`
+    SELECT 1 FROM config WHERE key = 'workspace_activity_pause'
+      OR (key = 'brain_operator_paused' AND value = 'true') LIMIT 1
+  `).get());
+}
+
 function operatorPaused(db: Database): boolean {
   return Boolean(db.query("SELECT 1 FROM config WHERE key = 'brain_operator_paused' AND value = 'true'").get());
 }
@@ -442,7 +449,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
       throw HttpError.badRequest("config key is required");
     }
 
-    if (key === "brain_operator_paused" && workspacePause(db)) return c.json({ key, value: "true" });
+    if (key === "brain_operator_paused" && schedulingPaused(db)) return c.json({ key, value: "true" });
     const row = db.query("SELECT value FROM config WHERE key = ?").get(key) as { value: string } | null;
     return c.json({
       key,
@@ -1306,7 +1313,7 @@ export function createBrainRoutes(options: BrainRouteOptions = {}) {
 		)) {
       broadcast("brain", "brain.model_access_changed", {});
     }
-    return c.json({ result });
+    return c.json({ result, schedulingPaused: schedulingPaused(db) });
   });
 
   app.post("/internal/dependencies/unblock-for-completed", async (c) => {
