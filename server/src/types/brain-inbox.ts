@@ -1,5 +1,9 @@
 import type { MessageType } from "./index";
 
+export interface CompletionReport { summary: string; artifacts?: string[] }
+export interface ValidationReport { approved: boolean; notes: string }
+export interface TaskEvidence { taskId: string; screenshotPath?: string; screenshot_path?: string }
+
 export const BRAIN_INBOX_MESSAGE_TYPES = [
 	"review_saved_plan",
 	"task_assignment",
@@ -65,6 +69,10 @@ export function validateBrainInboxPayload(type: BrainInboxMessageType, payload: 
 		return "payload must be an object";
 	}
 
+	if ((type === "task_complete" || type === "task_validate" || type === "task_validation") &&
+		(!hasOptionalString(payload, "screenshotPath") || !hasOptionalString(payload, "screenshot_path"))) {
+		return `${type} screenshot path must be a string`;
+	}
 	switch (type) {
 		case "review_saved_plan":
 			return typeof payload.contentHash === "string" && /^[a-f0-9]{64}$/.test(payload.contentHash)
@@ -76,15 +84,11 @@ export function validateBrainInboxPayload(type: BrainInboxMessageType, payload: 
 		case "task_complete":
 			if (!hasString(payload, "taskId")) return "task_complete requires payload.taskId";
 			if (!hasString(payload, "summary")) return "task_complete requires payload.summary";
-			if (!hasOptionalString(payload, "screenshotPath")) return "task_complete payload.screenshotPath must be a string";
 			if (!hasOptionalStringArray(payload, "artifacts")) return "task_complete payload.artifacts must be string[]";
 			return null;
 		case "task_validation":
 		case "task_validate":
 			if (!hasString(payload, "taskId")) return `${type} requires payload.taskId`;
-			if (!hasOptionalString(payload, "screenshotPath") || !hasOptionalString(payload, "screenshot_path")) {
-				return `${type} screenshot path must be a string`;
-			}
 			if (!hasBoolean(payload, "approved")) return `${type} requires payload.approved`;
 			if (!hasString(payload, "notes")) return `${type} requires payload.notes`;
 			return null;

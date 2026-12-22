@@ -112,3 +112,22 @@ test("the Inbox keeps worker and peer screenshots separate from artifact lists a
   });
   expect(investigation.metadata?.completion).toMatchObject({ screenshotPath: worker });
 });
+
+test("completion without artifacts still queues validation and accepts the legacy screenshot field", async () => {
+  const screenshot = "/uploads/worker/content?token=abc";
+  brain.loadTasks = async () => {};
+  brain.getStatusReportsWithIssues = async () => [];
+  brain.moveTaskToTop = async () => true;
+  let description: string | undefined;
+  brain.createTaskViaApi = async input => {
+    description = input.description;
+    return { ...input, id: "validation" } as Task;
+  };
+  await brain.handleArmMessage({
+    id: "m1", from: "worker", to: "brain", type: "task_complete", timestamp: new Date(),
+    payload: { taskId: investigation.id, summary: "Reproduced", screenshot_path: screenshot },
+  });
+  expect(description).toContain("Artifacts:\n- None");
+  expect(investigation.artifacts).toEqual([]);
+  expect(investigation.metadata?.completion).toMatchObject({ screenshotPath: screenshot });
+});

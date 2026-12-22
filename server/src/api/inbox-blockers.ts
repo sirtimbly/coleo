@@ -36,7 +36,8 @@ export function readInboxBlockers(db: Database): InboxBlocker[] {
       CASE WHEN t.status='completing' THEN 'approval' ELSE 'blocked' END AS kind,
       CASE WHEN t.status='completing' THEN COALESCE(json_extract(review,'$.validationNotes'),'Review the completed work.')
            ELSE COALESCE(t.blocked_reason,'Review the blocker on this task.') END AS reason,
-      COALESCE(t.blocked_at,json_extract(review,'$.requestedAt'),t.updated_at) AS waitingSince,
+      COALESCE(CASE WHEN t.status='completing' THEN json_extract(review,'$.requestedAt')
+                    ELSE t.blocked_at END, t.updated_at) AS waitingSince,
       (SELECT COUNT(DISTINCT d.task_id) FROM task_dependencies d JOIN tasks child ON child.id=d.task_id
         WHERE d.depends_on_task_id=t.id AND child.status NOT IN ('completed','cancelled','failed')) AS dependents
     FROM candidates t WHERE (t.status='blocked' AND t.blocked_needs_human=1)

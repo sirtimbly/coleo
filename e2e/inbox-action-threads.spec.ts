@@ -208,7 +208,7 @@ for (const width of [1280, 390]) test(`investigation reviews separate the report
   const report = 'The editor remains open after pressing Escape.';
   const steps = width === 390 ? 'Home → Open the form → Press Escape' : 'Open the form and press Escape.';
   const description = steps + (width === 390 ? ' → ' : ' ') + report;
-  const notes = 'Validated bug-1797311269781-ed2b. I reproduced the problem on a phone. Escape worked on desktop. Commit abc12345.';
+  const notes = 'Validated bug-1797311269781-ed2b. I reproduced the problem on a phone. Escape worked on desktop. I could not verify Safari. Commit abc12345.';
   const current = {
     id: 'bug-investigate-1', resource: 'bug', kind: 'approval', version: stamp, waitingSince: stamp,
     subject: 'Investigate Bug: Editor keyboard handling', reason: notes, priority: 'high', dependents: 0, reviewArm: 'Lyra',
@@ -227,7 +227,7 @@ for (const width of [1280, 390]) test(`investigation reviews separate the report
       description: `**Bug Details:**\n- Description: ${description}\nMore context.\n- Source: arm_reported`,
       metadata: {
         completion: { summary: 'Checked both breakpoints.', screenshotPath: worker },
-        humanReview: width === 390 ? { screenshotPath: screenshot } : {},
+        humanReview: { screenshotPath: width === 390 ? screenshot : 'https://external.example/image.png' },
       },
     } } });
   });
@@ -235,7 +235,9 @@ for (const width of [1280, 390]) test(`investigation reviews separate the report
     contentType: 'image/png',
     body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
   }));
+  let commentRequests = 0;
   await page.route('**/api/tasks/bug-investigate-*/discussions?*', route => {
+    commentRequests++;
     const comment = { authorType: 'arm', authorName: 'Lyra', createdAt: stamp, screenshotPath: width === 390 ? undefined : screenshot,
       content: 'Task validated and approved by Lyra\n\nNotes:\n' + notes };
     return route.fulfill({ json: { discussions: [comment, { ...comment, screenshotPath: 'https://external.example/image.png',
@@ -248,9 +250,11 @@ for (const width of [1280, 390]) test(`investigation reviews separate the report
   const brief = inbox.locator('.review-brief');
   await expect(brief.locator('.review-steps')).toContainText(steps);
   await expect(brief.getByText(/I reproduced the problem on a phone\./).first()).toBeVisible();
+  await expect(brief.getByText(/I could not verify Safari/).first()).toBeVisible();
   await expect(brief.getByRole('img', { name: 'Worker screenshot' })).toHaveAttribute('src', new URL(worker, page.url()).href);
   await expect(brief.getByRole('img', { name: 'Reviewer screenshot' })).toHaveAttribute('src', new URL(screenshot, page.url()).href);
   await expect(brief.getByRole('img')).toHaveCount(2);
+  expect(commentRequests).toBe(width === 390 ? 0 : 1);
   await expect(brief.getByText(notes, { exact: true })).toBeHidden();
   await brief.getByText('Full review and task details').click();
   await expect(brief.getByText(notes, { exact: true })).toBeVisible();

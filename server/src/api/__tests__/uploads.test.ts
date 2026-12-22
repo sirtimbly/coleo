@@ -5,9 +5,11 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 
+import { getUploadedMedia } from "../../db/state";
 import { uploadReviewScreenshot } from "../../mcp/tools/review-screenshot";
 import { SCREENSHOT_DIRECTORY } from "../../shared/review-screenshot";
 import { createUploadApiRoutes, createUploadContentRoutes } from "../routes/uploads";
+import type { TaskAttachment } from "../../types";
 
 function createTestDb(): Database {
   const db = new Database(":memory:");
@@ -58,77 +60,37 @@ describe("uploads API", () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
-  it("stores an uploaded image and serves it back through the signed content URL", async () => {
-    const formData = new FormData();
-    const fileContents = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
-    formData.append(
-      "file",
-      new File([fileContents], "screen.png", { type: "image/png" }),
-    );
-
-    const uploadResponse = await app.request("http://coleo.test/api/uploads/images", {
-      method: "POST",
-      body: formData,
-    });
-
-    expect(uploadResponse.status).toBe(201);
-    const uploadBody = (await uploadResponse.json()) as {
-      attachment: {
-        uploadId: string;
-        filename: string;
-        mimeType: string;
-        sizeBytes: number;
-        contentUrl: string;
-      };
-    };
-
-    expect(uploadBody.attachment.filename).toBe("screen.png");
-    expect(uploadBody.attachment.mimeType).toBe("image/png");
-    expect(uploadBody.attachment.contentUrl).toContain("/uploads/");
-    expect(uploadBody.attachment.contentUrl).toContain("token=");
-
-    const stored = db
-      .query("SELECT storage_path, size_bytes FROM uploaded_media WHERE id = ?")
-      .get(uploadBody.attachment.uploadId) as {
-        storage_path: string;
-        size_bytes: number;
-      } | null;
-
-    expect(stored).not.toBeNull();
-    expect(stored?.size_bytes).toBe(fileContents.byteLength);
-    const persisted = await readFile(stored!.storage_path);
-    expect(Array.from(persisted)).toEqual(Array.from(fileContents));
-
-    const contentPath = new URL(uploadBody.attachment.contentUrl).pathname +
-      new URL(uploadBody.attachment.contentUrl).search;
-    const contentResponse = await app.request(`http://coleo.test${contentPath}`);
-
-    expect(contentResponse.status).toBe(200);
-    expect(contentResponse.headers.get("content-type")).toBe("image/png");
-    const servedBuffer = new Uint8Array(await contentResponse.arrayBuffer());
-    expect(Array.from(servedBuffer)).toEqual(Array.from(fileContents));
-  });
-  it("uploads an arm screenshot and serves the relative link after the local copy is gone", async () => {
-    const path = SCREENSHOT_DIRECTORY + "/repro.png";
+  it("stores an arm screenshot and serves its signed link after the local copy is gone", async () => {
+    const path = SCREENSHOT_DIRECTORY + "/screen.png";
     const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
     await mkdir(join(tempDir, SCREENSHOT_DIRECTORY), { recursive: true });
     await writeFile(join(tempDir, path), image);
-    const server = Bun.serve({
+    let uploaded: Response;
+    await using server = Bun.serve({
       hostname: "127.0.0.1", port: 0,
-      fetch: req => req.headers.get("X-API-Key") === "test-key" ? app.fetch(req) : new Response(null, { status: 401 }),
+      async fetch(req) {
+        if (req.headers.get("X-API-Key") !== "test-key") return new Response(null, { status: 401 });
+        const response = await app.fetch(req);
+        uploaded = response.clone();
+        return response;
+      },
     });
-    try {
-      const target = { apiUrl: server.url.origin, apiKey: "test-key", projectRoot: tempDir };
-      await expect(uploadReviewScreenshot(path, { ...target, apiKey: "wrong" })).rejects.toThrow("HTTP 401");
-      const link = await uploadReviewScreenshot(path, target);
-      expect(link).toMatch(/^\/uploads\/upload-[\w-]+\/content\?token=/);
-      await rm(join(tempDir, path));
-      const response = await app.request("http://browser.test" + link);
-      expect(response.status).toBe(200);
-      expect(Buffer.from(await response.arrayBuffer())).toEqual(image);
-    } finally {
-      server.stop(true);
-    }
+    const target = { apiUrl: server.url.origin, apiKey: "test-key", projectRoot: tempDir };
+    await expect(uploadReviewScreenshot(path, { ...target, apiKey: "wrong" })).rejects.toThrow("HTTP 401");
+    const link = await uploadReviewScreenshot(path, target);
+    await rm(join(tempDir, path));
+    expect(uploaded!.status).toBe(201);
+    const { attachment } = await uploaded!.json() as { attachment: TaskAttachment };
+    expect(attachment).toMatchObject({ filename: "screen.png", mimeType: "image/png" });
+    expect(link).toMatch(/^\/uploads\/upload-[\w-]+\/content\?token=/);
+    expect(attachment.contentUrl).toEndWith(link);
+    const stored = getUploadedMedia(db, attachment.uploadId);
+    expect(stored?.sizeBytes).toBe(image.length);
+    expect(await readFile(stored!.storagePath)).toEqual(image);
+    const response = await app.request("http://browser.test" + link);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(image);
   });
 
   it("does not upload unrelated files, symlinks or non-PNG content", async () => {

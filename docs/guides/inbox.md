@@ -53,14 +53,9 @@ selected tasks**. Each task can also be handled on its own.
 
 ### Bug investigations
 
-In **Review findings**, compare the reported behavior with what the arm
-observed. Open the screenshot if one is available. **Full review and task
-details** shows the original notes, including technical references.
-
-If the evidence supports the findings, choose **Approve findings** and then
-**Send approval** to complete the investigation. If the arm only tested a fix
-and you need proof of the original failure, choose **Request changes** and
-ask for reproduction steps or a screenshot.
+In **Review findings**, compare the reported bug with the arm’s notes and screenshots.
+Open **Full review and task details** for the original evidence. Choose **Approve findings**
+and **Send approval** to complete the investigation, or **Request changes** to ask for proof.
 
 By default, a peer-validated bug investigation finishes without asking you to approve
 the findings. Arms can proceed with the fix. The bug stays open until it is resolved,
@@ -72,16 +67,10 @@ the next peer validation. Existing approval requests still need a response.
 
 ### Attaching screenshots from an arm
 
-When visual evidence helps, the worker and reviewer can each attach a PNG.
-Create `.coleo/run/screenshots/` under the arm's project root. Save a cropped
-image there with a unique filename, such as `export-failure-01.png`. Remove
-secrets and personal data first. Keep each image under 10 MiB and out of Git.
-
-Pass `screenshot_path` as `.coleo/run/screenshots/export-failure-01.png` to
-`complete_task` for the worker or `validate_task` for the reviewer. Coleo
-uploads the file before queuing the report. The Inbox can display both
-images after the arm shuts down. If the upload fails, retry with a valid file
-or omit the screenshot and describe the evidence in words.
+Save a unique PNG (up to 10 MiB) under `.coleo/run/screenshots/` in the project root.
+Crop out secrets and personal data. Keep it out of Git. Pass the relative path as
+`screenshot_path` to `complete_task` or `validate_task`. Coleo uploads each image for
+the Inbox. If the upload fails, retry or omit the image and describe what you saw.
 
 ## When to analyze mail
 

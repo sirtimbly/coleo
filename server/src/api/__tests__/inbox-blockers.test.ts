@@ -96,6 +96,7 @@ test("cards show only the arm that reviewed the current request", async () => {
     db.run(`INSERT INTO tasks(id,subject,description,status,priority,created_at,updated_at,source_type,metadata)
       VALUES('review','New finding','', 'completing','normal',?,?,'discovery',?)`,
       [stamp,stamp,JSON.stringify({ humanReview: { status: "pending", requestedAt: stamp, validationNotes: "Tests passed" } })]);
+    db.run("UPDATE tasks SET blocked_at=? WHERE id='review'", [earlier]);
     function comment(task: string, author: string, created: string, content: string) {
       db.run(`INSERT INTO task_comments(id,task_id,content,author_type,author_id,client,created_at)
         VALUES(?,?,?,'arm',?,'mcp',?)`, [author,task,content,author,created]);
@@ -103,8 +104,10 @@ test("cards show only the arm that reviewed the current request", async () => {
     const reason = "Blocked-task review from Vega: still blocked.\n\nReason: Choose registry\n\nDetails";
     comment("blocked","old",earlier,reason);
     comment("blocked","other",later,reason.replace("registry","region"));
-    comment("review","Lyra",stamp,"Task validated and approved by Lyra\n\nNotes:\nTests passed");
     const load = () => readInboxBlockers(db);
+    comment("review","stale",earlier,"Task validated and approved by stale\n\nNotes:\nTests passed");
+    expect(load().find(row => row.id === "review")).toMatchObject({ waitingSince: stamp, reviewArm: null });
+    comment("review","Lyra",stamp,"Task validated and approved by Lyra\n\nNotes:\nTests passed");
     expect(load().find(row => row.id === "blocked")).toMatchObject({ reviewArm: null, resource: "bug", requestedBy: "brain" });
     expect(load().find(row => row.id === "review")).toMatchObject({ reviewArm: "Lyra", resource: "discovery" });
     comment("blocked","Vega",stamp,reason);

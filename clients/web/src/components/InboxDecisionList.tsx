@@ -89,8 +89,7 @@ function InvestigationPreview({ task }: { task: InboxBlocker }) {
 function LegacyReviewer({ task }: { task: InboxBlocker }) {
   const { marker, visible } = useVisibleCard();
   const approval = task.kind === 'approval';
-  const data = useReviewComment(task, visible);
-  const name = data?.name;
+  const name = useReviewComment(task, visible)?.name;
   return <span ref={marker} className="decision-reviewer">
     {name && <>
       {!approval && <span className="decision-sender"><Brain size={15} aria-hidden/>Brain</span>}
@@ -189,7 +188,7 @@ export function InboxDecisionList({ queue, sources, empty, onSelect, renderDetai
                 onClick={() => select(expanded ? null : row.id)}>
                 <DecisionMeta row={row} card={card}/>
                 {investigation && <InvestigationPreview task={first}/>}
-                <span className={investigation ? 'decision-reference' : 'decision-subject'}>
+                <span className={investigation ? 'decision-reference mt-1 block truncate text-xs text-muted-foreground' : 'decision-subject'}>
                   {card.resource === 'bug' ? subject.replace(/^Investigate Bug: /, '') : subject}
                 </span>
                 {(card.sender || card.arm || urgent || legacy) && <span className="decision-origin">
@@ -219,7 +218,7 @@ export function InboxDecisionList({ queue, sources, empty, onSelect, renderDetai
                 </div>
               </div>
               <div className="decision-content">
-                {!investigation && <div className={approval ? 'decision-approval-title' : 'decision-title'}>{subject}</div>}
+                {!investigation && <div className={approval ? 'decision-catalog' : 'decision-title'}>{subject}</div>}
                 {!investigation && catalog && <p className="decision-catalog">Catalog <code>{catalog[1]}</code></p>}
                 {first && first.dependents > 0 && <p className="text-sm text-muted-foreground">
                   {first.dependents} dependent {first.dependents === 1 ? 'task' : 'tasks'}
