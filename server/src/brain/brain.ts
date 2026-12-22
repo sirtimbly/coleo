@@ -800,7 +800,7 @@ export class Brain {
 			getActiveArmIds: async () => {
 				const arms = await this.listArmsFromApi(true);
 				return arms
-					.filter((arm) => arm.status !== "stopped" && arm.status !== "error")
+					.filter((arm) => !["stopped", "error", "paused", "planning_blocked"].includes(arm.status))
 					.map((arm) => arm.id);
 			},
 			sendPromptToArm: async (armId, message) => {
@@ -967,6 +967,7 @@ export class Brain {
 		// Older APIs do not return scheduling state with their health acknowledgement.
 		const paused = infraHealth.schedulingPaused ?? (await this.getBrainConfigValue("brain_operator_paused") === "true");
 		if (paused) {
+			this.healthMonitor?.stop();
 			await this.saveState();
 			await this.notifyObservatory("paused");
 			return;
@@ -993,6 +994,7 @@ export class Brain {
 		// Step 2.75: Check for resolved bugs and resume blocked tasks
 		await this.checkResolvedBugsAndResumeTasks();
 		if (this.state.status === "paused") {
+			this.healthMonitor?.stop();
 			await this.saveState();
 			await this.notifyObservatory("paused");
 			this.log("Brain work remains paused while a critical bug is unresolved");

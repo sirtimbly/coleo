@@ -11,6 +11,7 @@ describe("Brain poll order", () => {
 		});
 
 		const calls: string[] = [];
+		let schedulingPaused = false;
 		const record = (name: string): void => {
 			calls.push(name);
 		};
@@ -38,6 +39,7 @@ describe("Brain poll order", () => {
 		).checkInfrastructureHealth = async () => {
 			record("checkInfrastructureHealth");
 			return {
+				schedulingPaused,
 				healthy: true,
 				issues: [],
 				canWorkWithArms: true,
@@ -127,15 +129,11 @@ describe("Brain poll order", () => {
 			record("notifyObservatory");
 		};
 
-		(
-			brain as unknown as {
-				healthMonitor: { isMonitoring: () => boolean; start: () => void };
-			}
-		).healthMonitor = {
-			isMonitoring: () => true,
-			start: () => {
-				record("healthMonitor.start");
-			},
+		let monitoring = false;
+		(brain as unknown as Record<string, unknown>).healthMonitor = {
+			isMonitoring: () => monitoring,
+			start: () => { monitoring = true; },
+			stop: () => { monitoring = false; },
 		};
 
 		await brain.poll();
@@ -162,6 +160,13 @@ describe("Brain poll order", () => {
 			"saveState",
 			"notifyObservatory",
 		]);
+		expect(monitoring).toBe(true);
+		schedulingPaused = true;
+		await brain.poll();
+		expect(monitoring).toBe(false);
+		schedulingPaused = false;
+		await brain.poll();
+		expect(monitoring).toBe(true);
 	});
 
 	it("uses scheduling state from the health acknowledgement without a separate config request", async () => {

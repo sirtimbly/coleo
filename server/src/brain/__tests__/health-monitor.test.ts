@@ -152,7 +152,8 @@ describe("ArmHealthMonitor", () => {
     expect(result.interventions.length).toBe(0);
   });
 
-  it("sends prompt when arm is truly idle", async () => {
+  it.each([false, true])("only prompts idle arms if monitoring continues (stop during runtime check = %s)", async (stopDuringCheck) => {
+    const complete = Promise.withResolvers<void>();
     let promptCount = 0;
 
     const callbacks: HealthMonitorCallbacks = {
@@ -164,10 +165,14 @@ describe("ArmHealthMonitor", () => {
       killArm: async () => {},
       notifyHuman: async () => {},
       replyToPermission: async () => {},
-      getArmRuntimeState: async () => ({ state: "idle", hasSession: true }),
+      getArmRuntimeState: async () => {
+        if (stopDuringCheck) monitor.stop();
+        return { state: "idle", hasSession: true };
+      },
     };
 
     const monitor = new ArmHealthMonitor(callbacks, {
+      onResult: () => complete.resolve(),
       eventWindow: {
         getWindowsForAllArms: async () =>
           new Map([["arm-1", { armId: "arm-1", events: [] }]]),
@@ -196,10 +201,13 @@ describe("ArmHealthMonitor", () => {
       },
     });
 
-    const result = await monitor.runHealthCheck();
-
-    expect(promptCount).toBe(1);
-    expect(result.interventions.length).toBe(1);
-    expect(result.interventions[0]?.type).toBe("prompt");
+    try {
+      monitor.start();
+      await complete.promise;
+      expect(promptCount).toBe(stopDuringCheck ? 0 : 1);
+      expect(monitor.getLastResult()?.interventions.map((item) => item.type)).toEqual(stopDuringCheck ? [] : ["prompt"]);
+    } finally {
+      monitor.stop();
+    }
   });
 });

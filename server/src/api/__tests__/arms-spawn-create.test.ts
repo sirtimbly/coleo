@@ -21,6 +21,7 @@ function restoreEnv(name: string, value: string | undefined): void {
 function createTestDb(): Database {
   const db = new Database(":memory:");
   db.exec(`
+    CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE arms (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -196,6 +197,18 @@ describe("arms spawn route auto-creation", () => {
     expect((await patch("opencode-tui")).status).toBe(400);
     expect((await patch("opencode-api")).status).toBe(200);
     expect(db.query("SELECT harness FROM arms WHERE id = 'legacy'").get()).toEqual({ harness: "opencode-api" });
+  });
+
+  it("blocks prompts during workspace holds even after a runtime status update", async () => {
+    db.exec(`INSERT INTO arms (id,name,domain,harness,status,context_budget,created_at,updated_at)
+      VALUES ('a','A','general','manual','idle',100000,'now','now');
+      INSERT INTO config VALUES ('workspace_activity_pause','now');`);
+    const prompt = () => app.request("/api/arms/a/prompt", {
+      method: "POST", body: JSON.stringify({ prompt: "Start work" }),
+    });
+    expect((await prompt()).status).toBe(409);
+    db.exec("DELETE FROM config; UPDATE arms SET status='paused'");
+    expect((await prompt()).status).toBe(409);
   });
 
   it("exposes planning-gated arms and rejects direct prompts until the gate opens", async () => {

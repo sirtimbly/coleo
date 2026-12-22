@@ -156,6 +156,8 @@ export class ArmHealthMonitor {
 	// Running state
 	private checkTimer: ReturnType<typeof setInterval> | null = null;
 	private isRunning = false;
+	// Invalidate checks awaiting events, permission decisions or runtime state even across a quick restart.
+	private generation = 0;
 
 	constructor(
 		callbacks: HealthMonitorCallbacks,
@@ -223,6 +225,7 @@ export class ArmHealthMonitor {
 		}
 
 		this.isRunning = false;
+		this.generation++;
 
 		if (this.checkTimer) {
 			clearInterval(this.checkTimer);
@@ -237,6 +240,7 @@ export class ArmHealthMonitor {
 	 */
 	async runHealthCheck(): Promise<HealthCheckResult> {
 		const timestamp = new Date();
+		const generation = this.generation;
 		const armIds = await this.callbacks.getActiveArmIds();
 		for (const armId of armIds) {
 			if (!this.armFirstSeen.has(armId)) {
@@ -264,6 +268,7 @@ export class ArmHealthMonitor {
 		const pendingPermissions: PermissionRequest[] = [];
 
 		for (const [armId, analysis] of armResults) {
+			if (generation !== this.generation) return this.emptyResult(timestamp);
 			// Check for pending permissions
 			if (analysis.pendingPermission) {
 				const permRequest: PermissionRequest = {
@@ -276,7 +281,7 @@ export class ArmHealthMonitor {
 				pendingPermissions.push(permRequest);
 
 				// Auto-process if possible
-				await this.handlePermission(permRequest);
+				await this.handlePermission(permRequest, generation);
 			}
 
 			// Determine and execute intervention
@@ -284,7 +289,7 @@ export class ArmHealthMonitor {
 				this.config.autoInterventionEnabled &&
 				analysis.recommendedAction !== "none"
 			) {
-				const intervention = await this.executeIntervention(armId, analysis);
+				const intervention = await this.executeIntervention(armId, analysis, generation);
 				if (intervention) {
 					interventions.push(intervention);
 				}
@@ -320,11 +325,11 @@ export class ArmHealthMonitor {
 	/**
 	 * Handle a pending permission request
 	 */
-	private async handlePermission(request: PermissionRequest): Promise<void> {
+	private async handlePermission(request: PermissionRequest, generation: number): Promise<void> {
 		try {
 			const decision = await this.permissionEngine.evaluate(request);
 
-			if (decision.decision !== "escalate") {
+			if (generation === this.generation && decision.decision !== "escalate") {
 				// Auto-respond
 				await this.callbacks.replyToPermission(
 					request.armId,
@@ -343,6 +348,7 @@ export class ArmHealthMonitor {
 	private async executeIntervention(
 		armId: string,
 		analysis: ArmAnalysis,
+		generation: number,
 	): Promise<Intervention | null> {
 		const action = analysis.recommendedAction;
 
@@ -362,6 +368,8 @@ export class ArmHealthMonitor {
 				return null;
 			}
 		}
+
+		if (generation !== this.generation) return null;
 
 		// Check if we recently intervened
 		const lastIntervention = this.lastInterventions.get(armId);
