@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 (2026-12-22)
+
+## What's Changed
+* feat(garden): add a hidden diving panda by @sirtimbly in https://github.com/sirtimbly/coleo/pull/145
+* feat(server): ops and reef backup and restore features by @sirtimbly in https://github.com/sirtimbly/coleo/pull/146
+
+
+**Full Changelog**: https://github.com/sirtimbly/coleo/compare/coleo-v1.1.1...coleo-v1.2.0
+
 ## 1.1.1 (2026-12-18)
 
 ## What's Changed
